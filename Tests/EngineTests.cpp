@@ -18,7 +18,7 @@ static juce::AudioBuffer<float> sine (double fs, double seconds, double freq, do
     juce::AudioBuffer<float> b (2, (int) (fs * seconds));
     for (int i = 0; i < b.getNumSamples(); ++i)
     {
-        const float v = (float) (amp * std::sin (2.0 * M_PI * freq * i / fs));
+        const float v = (float) (amp * std::sin (2.0 * ub::kPi * freq * i / fs));
         b.setSample (0, i, v); b.setSample (1, i, v);
     }
     return b;

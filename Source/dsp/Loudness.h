@@ -19,6 +19,7 @@
 
 namespace ub
 {
+constexpr double kPi = 3.14159265358979323846;   // M_PI no existe en Windows (MSVC)
 constexpr double kAesOffsetDb = 3.0103;
 constexpr double kFloorDb = -100.0;
 
@@ -48,7 +49,7 @@ struct KFilter
     explicit KFilter (double fs)
     {
         double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        double K = std::tan (M_PI * f0 / fs);
+        double K = std::tan (kPi * f0 / fs);
         const double Vh = std::pow (10.0, G / 20.0), Vb = std::pow (Vh, 0.4996667741545416);
         double a0 = 1.0 + K / Q + K * K;
         sb0 = (Vh + Vb * K / Q + K * K) / a0;
@@ -56,7 +57,7 @@ struct KFilter
         sb2 = (Vh - Vb * K / Q + K * K) / a0;
         sa1 = 2.0 * (K * K - 1.0) / a0;
         sa2 = (1.0 - K / Q + K * K) / a0;
-        f0 = 38.13547087602444; Q = 0.5003270373238773; K = std::tan (M_PI * f0 / fs);
+        f0 = 38.13547087602444; Q = 0.5003270373238773; K = std::tan (kPi * f0 / fs);
         a0 = 1.0 + K / Q + K * K;
         ha1 = 2.0 * (K * K - 1.0) / a0;
         ha2 = (1.0 - K / Q + K * K) / a0;

@@ -17,7 +17,7 @@ static juce::File makeMaster (const juce::File& dir, const juce::String& name, d
         const double env = 0.45 + 0.55 * std::pow (std::abs (std::sin (t * 0.9)), 0.5) * (0.7 + 0.3 * std::abs (std::sin (t * 7.3)));
         s1 = 0.96 * s1 + 0.04 * (r.nextDouble() * 2 - 1) * 5;
         s2 = 0.85 * s2 + 0.15 * (r.nextDouble() * 2 - 1);
-        const double kick = std::fmod (t, 0.5) < 0.06 ? std::sin (2 * M_PI * 55 * t) * 0.6 : 0.0;
+        const double kick = std::fmod (t, 0.5) < 0.06 ? std::sin (2 * ub::kPi * 55 * t) * 0.6 : 0.0;
         b.setSample (0, i, (float) (gain * env * (0.55 * s1 + 0.35 * s2 + kick)));
         b.setSample (1, i, (float) (gain * env * (0.5 * s1 + 0.4 * s2 + kick)));
     }
