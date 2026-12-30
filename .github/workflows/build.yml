@@ -1,0 +1,121 @@
+name: Build
+
+# SOLO se compila a mano, cuando Nacho Peace da la orden:
+#   Actions -> Build -> Run workflow
+# Subir codigo a GitHub NO compila nada.
+# El instalador de Windows se publica en el repo publico de descargas con un enlace fijo:
+#   https://github.com/nachopeace77/unity-blind-releases/releases/latest/download/UnityBlindPro-Windows-Installer.exe
+# (necesita el secreto RELEASES_TOKEN en este repo; si no esta, se publica solo aqui).
+# Mac se compila en la Mac de Nacho con su script (GitHub no asigna maquinas Mac a esta cuenta).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
+
+jobs:
+  tests-and-artwork:
+    name: Pruebas del motor + arte del instalador (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libxi-dev libgl1-mesa-dev xvfb python3-pil
+      - name: Configurar
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUB_BUILD_TESTS=ON -DUB_SNAPSHOT_TOOL=ON
+      - name: Compilar
+        run: cmake --build build --target UbTests UbSnapshot --parallel
+      - name: Ejecutar pruebas (si falla alguna, no se publica nada)
+        run: ./build/UbTests_artefacts/Release/UbTests
+      - name: Capturas de la interfaz + arte del instalador
+        run: |
+          mkdir -p shots
+          xvfb-run -a ./build/UbSnapshot_artefacts/Release/UbSnapshot "$PWD/shots"
+          python3 packaging/artwork/make_art.py Resources/fonts Resources/unity-onda.png shots/1-archivos.png artwork-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-artwork
+          path: artwork-out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-interfaz
+          path: shots/*
+
+  windows:
+    name: Windows (instalador VST3 + programa)
+    needs: tests-and-artwork
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arte del instalador
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-artwork
+          path: packaging/artwork
+      - name: Configurar
+        run: cmake -S . -B build -A x64 -DUB_BUILD_TESTS=ON
+      - name: Pruebas del motor en Windows
+        shell: bash
+        run: |
+          cmake --build build --config Release --target UbTests --parallel
+          ./build/UbTests_artefacts/Release/UbTests.exe
+      - name: Compilar plugin + programa + instalador
+        run: cmake --build build --config Release --target UnityBlindInstaller --parallel
+      - name: Preparar
+        shell: bash
+        run: |
+          mkdir -p dist
+          ls -la build/installer
+          cp build/installer/UnityBlindPro-*-Windows-Installer.exe dist/UnityBlindPro-Windows-Installer.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnityBlindPro-Windows-Installer
+          path: dist/*
+
+  release:
+    name: Publicar instalador de Windows
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: UnityBlindPro-Windows-Installer
+          path: dist
+      - name: Publicar en este repo (registro interno)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER=$(grep -oP 'project\(UNITY_BLIND_PRO VERSION \K[0-9.]+' CMakeLists.txt)
+          SHA7="${GITHUB_SHA::7}"
+          if gh release view "v$VER" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "v$VER" dist/UnityBlindPro-Windows-Installer.exe --repo "$REPO" --clobber
+          else
+            gh release create "v$VER" dist/UnityBlindPro-Windows-Installer.exe --repo "$REPO" \
+              --target "$GITHUB_SHA" --latest --title "Unity Blind Pro $VER" --notes "Unity Blind Pro $VER - Windows: compilacion $SHA7"
+          fi
+      - name: Publicar en unity-blind-releases (enlace fijo de descarga)
+        if: env.HAS_RELEASES_TOKEN == 'true'
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          export GH_TOKEN="$RELEASES_TOKEN"
+          VER=$(grep -oP 'project\(UNITY_BLIND_PRO VERSION \K[0-9.]+' CMakeLists.txt)
+          SHA7="${GITHUB_SHA::7}"
+          R=nachopeace77/unity-blind-releases
+          # Windows y Mac se publican por separado en la misma version: aqui solo se reemplaza el .exe
+          if gh release view "v$VER" --repo "$R" >/dev/null 2>&1; then
+            gh release upload "v$VER" dist/UnityBlindPro-Windows-Installer.exe --repo "$R" --clobber
+          else
+            gh release create "v$VER" dist/UnityBlindPro-Windows-Installer.exe --repo "$R" --latest \
+              --title "Unity Blind Pro $VER" \
+              --notes "Unity Blind Pro $VER by Peace Audio Labs. Windows (VST3 + programa): compilacion $SHA7 - https://github.com/$R/releases/latest/download/UnityBlindPro-Windows-Installer.exe"
+          fi
