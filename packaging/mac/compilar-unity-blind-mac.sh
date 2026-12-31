@@ -126,8 +126,10 @@ MNT="/Volumes/$VOL"
 [ -d "$MNT" ] && hdiutil detach "$MNT" -quiet -force || true
 hdiutil attach "$RW" -readwrite -noverify -noautoopen -mountpoint "$MNT" -quiet
 sleep 2
+echo "Si macOS pregunta «Terminal quiere controlar Finder», haz clic en Permitir (espera hasta 10 minutos)."
 # ventana del instalador: iconos grandes, fondo negro, programa a la izquierda y Aplicaciones a la derecha
 osascript <<OSA || echo "${DIM}(No se pudo ajustar la ventana con Finder; el .dmg funciona igual.)${RESET}"
+with timeout of 600 seconds
 tell application "Finder"
   tell disk "$VOL"
     open
@@ -147,6 +149,7 @@ tell application "Finder"
     close
   end tell
 end tell
+end timeout
 OSA
 sync
 hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -quiet -force
