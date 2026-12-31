@@ -716,9 +716,10 @@ void MainView::paintTable (juce::Graphics& g, R r)
         txt (g, note, strip, 11, dim);
         R b (strip.getRight() - 160, strip.getCentreY() - 13, 112, 26), add (strip.getRight() - 40, strip.getCentreY() - 13, 40, 26);
         R nm (b.getX() - 8 - 122, b.getY(), 122, 26);
-        if (s.peekNames && ! s.revealed) { key3d (g, nm, 13, juce::Colour (0xff163a40), juce::Colour (0xff0d2328)); g.setColour (cyan); g.drawRoundedRectangle (nm.reduced (0.5f), 13, 1); txt (g, "Ocultar nombres", nm, 11, cyan, juce::Justification::centred); }
-        else ghost (g, nm, s.revealed ? "Nombres visibles" : "Ver nombres", 11, soft);
-        hit (nm, [this] { if (! s.revealed) s.peekNames = ! s.peekNames; });
+        // 1.0.4: con los nombres a la vista (Ver nombres o despues de Revelar) el boton siempre sirve para volver a ocultarlos
+        if (s.peekNames || s.revealed) { key3d (g, nm, 13, juce::Colour (0xff163a40), juce::Colour (0xff0d2328)); g.setColour (cyan); g.drawRoundedRectangle (nm.reduced (0.5f), 13, 1); txt (g, "Ocultar nombres", nm, 11, cyan, juce::Justification::centred); }
+        else ghost (g, nm, "Ver nombres", 11, soft);
+        hit (nm, [this] { if (s.revealed || s.peekNames) { s.revealed = false; s.peekNames = false; } else s.peekNames = true; });
         ghost (g, b, s.hideLevels ? "Mostrar niveles" : "Ocultar niveles", 11, soft);
         hit (b, [this] { s.hideLevels = ! s.hideLevels; });
         ghost (g, add, "+", 16, cyan);
