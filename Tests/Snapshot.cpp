@@ -4,6 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 #include "gui/MainView.h"
+#include "PluginEditor.h"
 
 // Interfaz de audio de ejemplo (para las capturas): un Apollo Solo con driver ASIO.
 struct MockBridge : ub::AudioBridge
@@ -129,6 +130,25 @@ int main (int argc, char** argv)
         shot (("tour-" + juce::String (k + 1).paddedLeft ('0', 2) + ".png").toRawUTF8());
     }
     view.closeDropdown();
+
+    // Ventana completa a distintos tamanos (escala + fondo continuo en los margenes)
+    {
+        UnityBlindEditor ed (proc);
+        auto winShot = [&] (const char* name, int w, int h)
+        {
+            ed.setSize (w, h);
+            auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+            juce::PNGImageFormat png;
+            auto f = out.getChildFile (name);
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            png.writeImageToStream (img, os);
+            std::printf ("%s\n", f.getFullPathName().toRawUTF8());
+        };
+        winShot ("ventana-maximizada-1920x1017.png", 1920, 1017);
+        winShot ("ventana-normal-1300x900.png", 1300, 900);
+        winShot ("ventana-chica-780x540.png", 780, 540);
+    }
     ub::audioBridge = nullptr;
     tmp.deleteRecursively();
     return 0;

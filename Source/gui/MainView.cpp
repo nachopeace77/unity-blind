@@ -129,6 +129,7 @@ void MainView::setPage (Page p)
     if ((p == Page::files || p == Page::abx) && proc.getMode() != UnityBlindProcessor::files) proc.setMode (UnityBlindProcessor::files);
     if (p == Page::abx && ! s.abx.active) startAbxDefault();
     repaint();
+    if (auto* parent = getParentComponent()) parent->repaint(); // el fondo de los margenes cambia con la pagina (ABX)
 }
 
 void MainView::openAddFiles()

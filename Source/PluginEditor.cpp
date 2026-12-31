@@ -17,14 +17,38 @@ UnityBlindEditor::UnityBlindEditor (UnityBlindProcessor& p)
 
 void UnityBlindEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (ub::theme::bg);
+    // 1.0.2: el fondo del programa continua por toda la ventana (al maximizar en pantallas 16:9 no quedan franjas negras)
+    using namespace ub::theme;
+    g.fillAll (bg);
+    const auto t = viewTransform();
+    const auto c = juce::Point<float> (650.0f, 230.0f).transformedBy (t), e = juce::Point<float> (1350.0f, 610.0f).transformedBy (t);
+    const auto glowCol = view.getPage() == ub::MainView::Page::abx ? juce::Colour (0xff1e1a14) : glow;
+    g.setGradientFill (juce::ColourGradient (glowCol, c.x, c.y, bg, e.x, e.y, true));
+    g.fillRect (getLocalBounds());
+    // el pie de pagina tambien se prolonga hasta los bordes de la ventana
+    const auto fr = juce::Rectangle<float> (0.0f, (float) ub::MainView::kH - 32.0f, (float) ub::MainView::kW, 32.0f).transformedBy (t);
+    const juce::Rectangle<float> band (0.0f, fr.getY(), (float) getWidth(), fr.getHeight());
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0c131b), 0, band.getY(), juce::Colour (0xff0a1016), 0, band.getBottom(), false));
+    g.fillRect (band);
+    g.setColour (border);
+    g.fillRect (band.withHeight (juce::jmax (1.0f, viewScale())));
+}
+
+float UnityBlindEditor::viewScale() const
+{
+    return juce::jmin ((float) getWidth() / ub::MainView::kW, (float) getHeight() / ub::MainView::kH);
+}
+
+juce::AffineTransform UnityBlindEditor::viewTransform() const
+{
+    const float sc = viewScale();
+    const float ox = ((float) getWidth() - ub::MainView::kW * sc) * 0.5f, oy = ((float) getHeight() - ub::MainView::kH * sc) * 0.5f;
+    return juce::AffineTransform::scale (sc).translated (ox, oy);
 }
 
 void UnityBlindEditor::resized()
 {
-    const float sc = juce::jmin ((float) getWidth() / ub::MainView::kW, (float) getHeight() / ub::MainView::kH);
-    const float ox = ((float) getWidth() - ub::MainView::kW * sc) * 0.5f, oy = ((float) getHeight() - ub::MainView::kH * sc) * 0.5f;
-    view.setTransform (juce::AffineTransform::scale (sc).translated (ox, oy));
+    view.setTransform (viewTransform());
     view.setBounds (0, 0, ub::MainView::kW, ub::MainView::kH);
 }
 
