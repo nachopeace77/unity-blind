@@ -8,6 +8,9 @@
 
 namespace ub
 {
+/** Lo pone el programa independiente: abre la ventana de audio (interfaz, frecuencia, buffer). */
+extern std::function<void()> showAudioSettings;
+
 class MainView : public juce::Component, private juce::Timer
 {
 public:
@@ -39,11 +42,12 @@ private:
         juce::Rectangle<float> r;
         std::function<void()> click;
         std::function<void (float x, float y, bool start)> drag;
+        std::function<void()> release;
     };
     std::vector<Hit> hits;
     const Hit* active = nullptr;
     void hit (juce::Rectangle<float> r, std::function<void()> f) { hits.push_back ({ r, std::move (f), nullptr }); }
-    void dragHit (juce::Rectangle<float> r, std::function<void (float, float, bool)> f) { hits.push_back ({ r, nullptr, std::move (f) }); }
+    void dragHit (juce::Rectangle<float> r, std::function<void (float, float, bool)> f, std::function<void()> rel = nullptr) { hits.push_back ({ r, nullptr, std::move (f), std::move (rel) }); }
 
     // pantallas
     void paintHeader (juce::Graphics&, bool showPresets);
@@ -60,13 +64,14 @@ private:
     void paintResults (juce::Graphics&);
     void paintRing (juce::Graphics&, juce::Point<float> c, float innerR, const std::vector<float>* ov, double progress,
                     juce::Colour lit, juce::Colour unlit, int bars = 72, float maxLen = 40.0f);
-    void paintFooterSignature (juce::Graphics&, float y);
+    void paintFooter (juce::Graphics&);
+    void sphere (juce::Graphics&, juce::Rectangle<float> r, juce::Colour top, juce::Colour bottom, juce::Colour edge);
+    void glossyCircle (juce::Graphics&, juce::Rectangle<float> r, bool on);
 
     // acciones
     void selectPosition (int pos);
     void step (int delta);
     void togglePlay();
-    void applyPreset (bool masters);
     void startAbxDefault();
     void exportCsv();
     void exportWavs();
@@ -75,12 +80,12 @@ private:
     UnityBlindProcessor& proc;
     Session& s;
     Page page = Page::files;
-    juce::String preset = "Masters";
     juce::String fragChip = "Completa";
     int tableScroll = 0;
     juce::String message;
     juce::uint32 messageUntil = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     float spin = 0.0f;
+    double dragAnchor = -1.0;   // inicio de un fragmento nuevo arrastrado sobre la onda
 };
 } // namespace ub

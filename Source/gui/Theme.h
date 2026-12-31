@@ -99,12 +99,48 @@ inline void txt (juce::Graphics& g, const juce::String& s, juce::Rectangle<float
         g.drawText (s, r, j, true);
 }
 
+// ---------------------------------------------------------------- relieve (aspecto 3D)
+inline const juce::Colour panelTop { 0xff131e27 };
+inline const juce::Colour panelBot { 0xff0b1218 };
+
+/** Panel con sombra, degradado vertical y brillo en el borde superior (como los modulos de Unity Vocal Pro). */
 inline void card (juce::Graphics& g, juce::Rectangle<float> r, float radius = 18.0f, juce::Colour edge = border)
 {
-    g.setColour (panel.withAlpha (0.88f));
-    g.fillRoundedRectangle (r, radius);
+    juce::Path p; p.addRoundedRectangle (r, radius);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 26, { 0, 12 }).drawForPath (g, p);
+    g.setGradientFill (juce::ColourGradient (panelTop, 0, r.getY(), panelBot, 0, r.getBottom(), false));
+    g.fillPath (p);
     g.setColour (edge);
+    g.strokePath (p, juce::PathStrokeType (1.0f));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.0f), r.getX() + radius, 0,
+                                             juce::Colours::white.withAlpha (0.0f), r.getRight() - radius, 0, false));
+    juce::ColourGradient hl (juce::Colours::white.withAlpha (0.0f), r.getX() + radius, r.getY(), juce::Colours::white.withAlpha (0.0f), r.getRight() - radius, r.getY(), false);
+    hl.addColour (0.5, juce::Colours::white.withAlpha (0.10f));
+    g.setGradientFill (hl);
+    g.fillRect (r.getX() + radius, r.getY() + 0.5f, r.getWidth() - 2 * radius, 1.0f);
+}
+
+/** Hueco hundido (fondo de selectores y campos). */
+inline void well3d (juce::Graphics& g, juce::Rectangle<float> r, float radius)
+{
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff070b0f), 0, r.getY(), juce::Colour (0xff0d151c), 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, radius);
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
+    g.drawRoundedRectangle (r.reduced (0.5f).translated (0, 0.5f), radius, 1.0f);
+    g.setColour (juce::Colour (0xff22303b));
     g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+}
+
+/** Tecla en relieve (oscura) con brillo arriba y sombra abajo. */
+inline void key3d (juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour top = juce::Colour (0xff1a2631), juce::Colour bot = juce::Colour (0xff0e161d))
+{
+    juce::Path p; p.addRoundedRectangle (r, radius);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 8, { 0, 3 }).drawForPath (g, p);
+    g.setGradientFill (juce::ColourGradient (top, 0, r.getY(), bot, 0, r.getBottom(), false));
+    g.fillPath (p);
+    g.setColour (juce::Colour (0xff2a3946)); g.strokePath (p, juce::PathStrokeType (1.0f));
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawLine (r.getX() + radius, r.getY() + 1.2f, r.getRight() - radius, r.getY() + 1.2f, 1.0f);
 }
 
 inline juce::ColourGradient brandGradient (juce::Rectangle<float> r)
@@ -115,8 +151,18 @@ inline juce::ColourGradient brandGradient (juce::Rectangle<float> r)
 /** Boton con degradado azul -> menta (accion principal). */
 inline void primary (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& s, float size = 14.0f)
 {
+    const float rad = r.getHeight() * 0.5f;
+    juce::Path p; p.addRoundedRectangle (r, rad);
+    juce::DropShadow (cyan.withAlpha (0.30f), 16, { 0, 4 }).drawForPath (g, p);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 6, { 0, 3 }).drawForPath (g, p);
     g.setGradientFill (brandGradient (r));
-    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    g.fillPath (p);
+    // brillo superior (vidrio) y borde inferior mas oscuro
+    juce::Path top; top.addRoundedRectangle (r.reduced (2.0f, 1.5f).withHeight (r.getHeight() * 0.45f), rad * 0.8f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.35f), 0, r.getY(), juce::Colours::white.withAlpha (0.0f), 0, r.getY() + r.getHeight() * 0.5f, false));
+    g.fillPath (top);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.strokePath (p, juce::PathStrokeType (1.0f));
     txt (g, s, r, size, juce::Colour (0xff06121a), juce::Justification::centred, true);
 }
 
@@ -125,7 +171,16 @@ inline void pill (juce::Graphics& g, juce::Rectangle<float> r, const juce::Strin
                   bool outlined = false, juce::Colour accent = cyan)
 {
     const float rad = r.getHeight() * 0.5f;
-    if (on) { g.setColour (accent == cyan ? selFill : accent.withAlpha (0.18f)); g.fillRoundedRectangle (r, rad); }
+    if (on)
+    {
+        juce::Path p; p.addRoundedRectangle (r, rad);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 5, { 0, 2 }).drawForPath (g, p);
+        const juce::Colour base = accent == cyan ? selFill : accent.withAlpha (0.22f);
+        g.setGradientFill (juce::ColourGradient (base.brighter (0.25f), 0, r.getY(), base.darker (0.3f), 0, r.getBottom(), false));
+        g.fillPath (p);
+        g.setColour (juce::Colours::white.withAlpha (0.09f));
+        g.drawLine (r.getX() + rad, r.getY() + 1.0f, r.getRight() - rad, r.getY() + 1.0f, 1.0f);
+    }
     if (outlined || on)
     {
         g.setColour (on ? (outlined ? accent : accent.withAlpha (0.0f)) : line);
@@ -136,8 +191,7 @@ inline void pill (juce::Graphics& g, juce::Rectangle<float> r, const juce::Strin
 
 inline void ghost (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& s, float size = 13.0f, juce::Colour c = muted)
 {
-    g.setColour (panel); g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    g.setColour (line); g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
+    key3d (g, r, r.getHeight() * 0.5f);
     txt (g, s, r, size, c, juce::Justification::centred);
 }
 
@@ -171,6 +225,70 @@ inline void logo (juce::Graphics& g, juce::Point<float> centreTop, float size)
     juce::Rectangle<float> box (px, base - size * 0.52f, wp, size * 0.56f);
     g.setColour (cyan); g.drawRoundedRectangle (box, 5.0f, 1.5f);
     gp.moveRangeOfGlyphs (0, -1, px + size * 0.22f, base - size * 0.07f); g.setColour (text); gp.draw (g);
+}
+
+/** Pie como el de Unity Vocal Pro: PEACE AUDIO LABS a la izquierda, lema en el centro, UNITY BLIND PRO + version a la derecha. */
+inline void footer (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& version)
+{
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0c131b), 0, r.getY(), juce::Colour (0xff0a1016), 0, r.getBottom(), false));
+    g.fillRect (r);
+    g.setColour (border); g.fillRect (r.getX(), r.getY(), r.getWidth(), 1.0f);
+    const auto nameFont = Fonts::get().brand (14.0f);
+    const float base = r.getCentreY() + (nameFont.getAscent() - nameFont.getDescent()) * 0.5f - 1.0f;
+    auto glyphs = [&] (const juce::String& t, const juce::Font& f, float track)
+    {
+        juce::GlyphArrangement ga; ga.addLineOfText (f, t, 0, 0);
+        for (int i = 0; i < ga.getNumGlyphs(); ++i) ga.getGlyph (i).moveBy (track * (float) i, 0);
+        return ga;
+    };
+    auto fillGrad = [&] (juce::GlyphArrangement& ga, float x, float b, float gx0, float gx1)
+    {
+        ga.moveRangeOfGlyphs (0, -1, x, b);
+        juce::Path p; ga.createPath (p);
+        g.setGradientFill (juce::ColourGradient (blue, gx0, 0, cyan, gx1, 0, false)); g.fillPath (p);
+    };
+    // izquierda
+    {
+        auto gp = glyphs ("PEACE", nameFont, 2.0f), ga = glyphs ("AUDIO LABS", nameFont, 2.0f);
+        const float wp = gp.getBoundingBox (0, -1, true).getWidth(), wa = ga.getBoundingBox (0, -1, true).getWidth();
+        const float x0 = r.getX() + 28;
+        gp.moveRangeOfGlyphs (0, -1, x0, base); g.setColour (soft); gp.draw (g);
+        fillGrad (ga, x0 + wp + 8, base, x0 + wp + 8, x0 + wp + 8 + wa);
+    }
+    // centro
+    {
+        const auto tf = Fonts::get().ui (11.0f, true);
+        const juce::String parts[] = { "NIVEL IGUALADO", juce::String (juce::CharPointer_UTF8 ("SIN COMPRESI\xc3\x93N")), juce::String (juce::CharPointer_UTF8 ("SIN LIMITACI\xc3\x93N")) };
+        juce::GlyphArrangement pg[3]; float pw[3], total = 0; const float sep = 26;
+        for (int k = 0; k < 3; ++k) { pg[k] = glyphs (parts[k], tf, 2.4f); pw[k] = pg[k].getBoundingBox (0, -1, true).getWidth(); total += pw[k]; }
+        total += 2 * sep;
+        float x = r.getCentreX() - total * 0.5f; const float x0 = x, x1 = x + total;
+        const float tb = r.getCentreY() + (tf.getAscent() - tf.getDescent()) * 0.5f - 1.0f;
+        for (int k = 0; k < 3; ++k)
+        {
+            fillGrad (pg[k], x, tb, x0, x1);
+            x += pw[k];
+            if (k < 2)
+            {
+                const juce::Point<float> c (x + sep * 0.5f, r.getCentreY());
+                for (int q = 3; q >= 1; --q) { g.setColour (cyan.withAlpha (0.10f * (float) (4 - q))); g.fillEllipse (juce::Rectangle<float> (3.0f + 2.0f * q, 3.0f + 2.0f * q).withCentre (c)); }
+                g.setColour (cyan); g.fillEllipse (juce::Rectangle<float> (3.5f, 3.5f).withCentre (c));
+                x += sep;
+            }
+        }
+    }
+    // derecha
+    {
+        juce::GlyphArrangement gv; gv.addLineOfText (Fonts::get().ui (11.5f), "v" + version, 0, 0);
+        const float wv = gv.getBoundingBox (0, -1, true).getWidth();
+        auto gu = glyphs ("UNITY", nameFont, 2.0f), gb = glyphs ("BLIND PRO", nameFont, 2.0f);
+        const float wu = gu.getBoundingBox (0, -1, true).getWidth(), wb = gb.getBoundingBox (0, -1, true).getWidth();
+        const float right = r.getRight() - 28;
+        const float xv = right - wv, xb = xv - 10 - wb, xu = xb - 8 - wu;
+        gu.moveRangeOfGlyphs (0, -1, xu, base); g.setColour (soft); gu.draw (g);
+        fillGrad (gb, xb, base, xb, xb + wb);
+        gv.moveRangeOfGlyphs (0, -1, xv, base); g.setColour (faint); gv.draw (g);
+    }
 }
 
 inline juce::String fmtDb (double v, int decimals = 1)

@@ -4,6 +4,7 @@
 
 namespace ub
 {
+std::function<void()> showAudioSettings;
 using namespace theme;
 using R = juce::Rectangle<float>;
 
@@ -16,7 +17,12 @@ MainView::MainView (UnityBlindProcessor& p) : proc (p), s (p.session)
     setSize (kW, kH);
     setWantsKeyboardFocus (true);
     s.onChange = [this] { repaint(); };
-    if (proc.getMode() == UnityBlindProcessor::live) page = Page::live;
+    // Solo programa: el modo En vivo (plugin dentro del DAW) no existe en el programa
+    if (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+    {
+        if (proc.getMode() == UnityBlindProcessor::live) proc.setMode (UnityBlindProcessor::files);
+    }
+    else if (proc.getMode() == UnityBlindProcessor::live) page = Page::live;
     startTimerHz (25);
 }
 
@@ -50,6 +56,7 @@ void MainView::mouseDrag (const juce::MouseEvent& e)
 
 void MainView::mouseUp (const juce::MouseEvent& e)
 {
+    if (active != nullptr && active->release) { auto r = active->release; active = nullptr; r(); repaint(); return; }
     if (active != nullptr && active->click && active->r.contains (e.position))
     {
         auto f = active->click;   // la accion puede reconstruir la lista
@@ -150,24 +157,6 @@ void MainView::step (int d)
 void MainView::togglePlay()
 {
     if (s.isPlaying()) s.pause(); else if (s.getNumTracks() > 0) s.play();
-}
-
-void MainView::applyPreset (bool masters)
-{
-    preset = masters ? "Masters" : "Plugins";
-    if (masters)
-    {
-        const double L = s.getLongestLength();
-        const double st = L > 120.0 ? std::floor (L * 0.3) : 0.0;
-        fragChip = "1:30";
-        s.setRegion (st, st + 90.0);
-    }
-    else
-    {
-        fragChip = "Completa";
-        s.setRegion (0.0, 0.0);
-    }
-    proc.remeasure (s.isMatched());
 }
 
 void MainView::startAbxDefault()
@@ -273,23 +262,55 @@ void MainView::paint (juce::Graphics& g)
     }
 }
 
-void MainView::paintFooterSignature (juce::Graphics& g, float y)
+void MainView::paintFooter (juce::Graphics& g)
 {
-    R r (0, y, (float) kW, 18);
-    spaced (g, "DESIGNED BY", r.withTrimmedRight (650 + 6).withX (0), Fonts::get().ui (10, true), 3.0f, faint, juce::Justification::right);
-    g.setColour (soft);
-    g.setFont (Fonts::get().signature (22));
-    g.drawText ("Nacho Peace", R (656, y - 6, 200, 28), juce::Justification::centredLeft);
+    footer (g, R (0, (float) kH - 32, (float) kW, 32), JucePlugin_VersionString);
 }
 
-void MainView::paintHeader (juce::Graphics& g, bool showPresets)
+void MainView::sphere (juce::Graphics& g, R r, juce::Colour top, juce::Colour bottom, juce::Colour edge)
 {
-    // selector de modo
+    juce::Path p; p.addEllipse (r);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 30, { 0, 14 }).drawForPath (g, p);
+    // aro biselado
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c3f4b), r.getCentreX(), r.getY(), juce::Colour (0xff071015), r.getCentreX(), r.getBottom(), false));
+    g.fillEllipse (r);
+    const auto in = r.reduced (5);
+    g.setGradientFill (juce::ColourGradient (top, in.getCentreX(), in.getY() + in.getHeight() * 0.25f, bottom, in.getCentreX(), in.getBottom(), true));
+    g.fillEllipse (in);
+    // brillo especular
+    R spec (in.getX() + in.getWidth() * 0.18f, in.getY() + in.getHeight() * 0.03f, in.getWidth() * 0.64f, in.getHeight() * 0.42f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), spec.getCentreX(), spec.getY(), juce::Colours::white.withAlpha (0.0f), spec.getCentreX(), spec.getBottom(), false));
+    g.fillEllipse (spec);
+    g.setColour (edge); g.drawEllipse (in, 1.0f);
+}
+
+void MainView::glossyCircle (juce::Graphics& g, R r, bool on)
+{
+    juce::Path p; p.addEllipse (r);
+    if (on)
+    {
+        juce::DropShadow (cyan.withAlpha (0.35f), 12, { 0, 2 }).drawForPath (g, p);
+        g.setGradientFill (juce::ColourGradient (blue, r.getX(), r.getY(), cyan, r.getRight(), r.getBottom(), false));
+    }
+    else
+    {
+        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 6, { 0, 3 }).drawForPath (g, p);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1d2a35), 0, r.getY(), juce::Colour (0xff0d151c), 0, r.getBottom(), false));
+    }
+    g.fillPath (p);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (on ? 0.35f : 0.10f), 0, r.getY(), juce::Colours::white.withAlpha (0.0f), 0, r.getCentreY(), false));
+    g.fillEllipse (r.reduced (r.getWidth() * 0.12f, r.getHeight() * 0.06f).withHeight (r.getHeight() * 0.48f));
+    g.setColour (on ? juce::Colours::black.withAlpha (0.2f) : juce::Colour (0xff2a3946)); g.drawEllipse (r, 1.0f);
+}
+
+void MainView::paintHeader (juce::Graphics& g, bool)
+{
+    // selector de modo: el menu se abre justo debajo
+    const bool standalone = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
     const juce::String modeName = page == Page::live ? "En vivo" : page == Page::abx ? "Prueba ABX" : "Archivos";
-    R mode (28, 26, 168, 36);
-    g.setColour (panel); g.fillRoundedRectangle (mode, 18);
-    g.setColour (page == Page::live ? selEdge : page == Page::abx ? juce::Colour (0xff6b4426) : line);
-    g.drawRoundedRectangle (mode.reduced (0.5f), 18, 1);
+    R mode (28, 26, 178, 36);
+    key3d (g, mode, 18);
+    if (page == Page::live || page == Page::abx) { g.setColour (page == Page::live ? selEdge : juce::Colour (0xff6b4426)); g.drawRoundedRectangle (mode.reduced (0.5f), 18, 1); }
     float tx = mode.getX() + 16;
     if (page == Page::live) { dot (g, { tx + 2, mode.getCentreY() }, juce::Colour (0xffff5a5f), 3.5f); tx += 14; }
     if (page == Page::abx)  { dot (g, { tx + 2, mode.getCentreY() }, orange, 3.5f); tx += 14; }
@@ -297,52 +318,43 @@ void MainView::paintHeader (juce::Graphics& g, bool showPresets)
     {
         juce::Path pth; const float cx = mode.getRight() - 18, cy = mode.getCentreY();
         pth.startNewSubPath (cx - 4, cy - 2); pth.lineTo (cx, cy + 2); pth.lineTo (cx + 4, cy - 2);
-        g.setColour (faint); g.strokePath (pth, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (muted); g.strokePath (pth, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
-    hit (mode, [this]
+    hit (mode, [this, mode, standalone]
     {
         juce::PopupMenu m;
         m.addItem (1, "Archivos", true, page == Page::files);
-        m.addItem (2, "En vivo (dentro del DAW)", true, page == Page::live);
         m.addItem (3, "Prueba ABX", true, page == Page::abx);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int r)
-        {
-            if (r == 1) setPage (Page::files); else if (r == 2) setPage (Page::live); else if (r == 3) setPage (Page::abx);
-        });
+        if (! standalone) m.addItem (2, "En vivo (dentro del DAW)", true, page == Page::live);
+        const auto screen = localAreaToGlobal (mode.withHeight (mode.getHeight() + 4).toNearestInt());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screen).withMinimumWidth (screen.getWidth())
+                             .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards),
+                         [this] (int r)
+                         {
+                             if (r == 1) setPage (Page::files); else if (r == 2) setPage (Page::live); else if (r == 3) setPage (Page::abx);
+                         });
     });
-
-    if (showPresets)
-    {
-        R seg (204, 26, 156, 36);
-        g.setColour (well); g.fillRoundedRectangle (seg, 18);
-        g.setColour (line); g.drawRoundedRectangle (seg.reduced (0.5f), 18, 1);
-        R a (seg.getX() + 3, seg.getY() + 3, 72, 30), b (a.getRight() + 3, a.getY(), 75, 30);
-        pill (g, a, "Plugins", preset == "Plugins");
-        pill (g, b, "Masters", preset == "Masters");
-        hit (a, [this] { applyPreset (false); });
-        hit (b, [this] { applyPreset (true); });
-    }
 
     logo (g, { (float) kW * 0.5f, 22 }, 30);
     spaced (g, "ESCUCHA SIN PREJUICIOS", R (0, 60, (float) kW, 14), Fonts::get().ui (10), 4.0f, faint, juce::Justification::centred);
 
     R sett ((float) kW - 28 - 92, 26, 92, 36), mix (sett.getX() - 8 - 104, 26, 104, 36);
-    if (page == Page::live) ghost (g, mix, "Mezclar", 13, muted); else ghost (g, mix, "Mezclar", 13, muted);
-    ghost (g, sett, "Ajustes", 13, muted);
+    ghost (g, mix, "Mezclar", 13, soft);
+    ghost (g, sett, "Ajustes", 13, soft);
     hit (mix, [this] { if (page == Page::live) LiveHub::get().shuffleLetters(); else s.shuffle(); showMessage ("Orden mezclado: las letras cambiaron de lugar"); });
     hit (sett, [this] { setPage (Page::settings); });
 }
 
-// ============================================================================ pantalla Archivos
 void MainView::paintFiles (juce::Graphics& g)
 {
-    paintHeader (g, true);
-    paintLevelCard (g, R (28, 84, 280, 350));
-    paintStage (g, R (326, 84, 648, 350));
-    paintChoiceCard (g, R (992, 84, 280, 350));
-    paintFragment (g, R (28, 448, 1244, 100));
-    paintTable (g, R (28, 562, 1244, 262));
+    paintHeader (g, false);
+    paintLevelCard (g, R (28, 84, 280, 330));
+    paintStage (g, R (326, 84, 648, 330));
+    paintChoiceCard (g, R (992, 84, 280, 330));
+    paintFragment (g, R (28, 428, 1244, 94));
+    paintTable (g, R (28, 536, 1244, 268));
     paintDock (g);
+    paintFooter (g);
 }
 
 void MainView::paintLevelCard (juce::Graphics& g, R r)
@@ -371,7 +383,7 @@ void MainView::paintLevelCard (juce::Graphics& g, R r)
     txt (g, "Medir en", in.removeFromTop (16), 11, dim);
     {
         auto seg = in.removeFromTop (34);
-        g.setColour (well); g.fillRoundedRectangle (seg, 17); g.setColour (line); g.drawRoundedRectangle (seg.reduced (0.5f), 17, 1);
+        well3d (g, seg, 17);
         auto a = seg.reduced (3).removeFromLeft ((seg.getWidth() - 6) * 0.5f), b = seg.reduced (3).removeFromRight ((seg.getWidth() - 6) * 0.5f);
         pill (g, a, "RMS", s.meter == MeterMode::rms);
         pill (g, b, "LUFS", s.meter == MeterMode::lufs);
@@ -381,14 +393,23 @@ void MainView::paintLevelCard (juce::Graphics& g, R r)
     in.removeFromTop (8);
     {
         auto row = in.removeFromTop (24);
-        txt (g, juce::String (juce::CharPointer_UTF8 ("Calibraci\xc3\xb3n RMS")), row, 12, dim);
+        const bool rmsOn = s.meter == MeterMode::rms;   // la calibracion solo aplica al RMS
+        txt (g, juce::String (juce::CharPointer_UTF8 ("Calibraci\xc3\xb3n RMS")), row, 12, rmsOn ? dim : juce::Colour (0xff3a4a55));
         R seg (row.getRight() - 132, row.getY(), 132, 24);
-        g.setColour (well); g.fillRoundedRectangle (seg, 12); g.setColour (line); g.drawRoundedRectangle (seg.reduced (0.5f), 12, 1);
+        well3d (g, seg, 12);
         R a (seg.getX() + 2, seg.getY() + 2, 60, 20), b (a.getRight() + 2, a.getY(), 66, 20);
-        pill (g, a, "Samply", s.cal == RmsCal::samply, 11);
-        pill (g, b, "AES17 +3", s.cal == RmsCal::aes17, 11);
-        hit (a, [this] { s.cal = RmsCal::samply; });
-        hit (b, [this] { s.cal = RmsCal::aes17; });
+        if (rmsOn)
+        {
+            pill (g, a, "Samply", s.cal == RmsCal::samply, 11);
+            pill (g, b, "AES17 +3", s.cal == RmsCal::aes17, 11);
+            hit (a, [this] { s.cal = RmsCal::samply; });
+            hit (b, [this] { s.cal = RmsCal::aes17; });
+        }
+        else
+        {
+            txt (g, "Samply", a, 11, juce::Colour (0xff34434d), juce::Justification::centred);
+            txt (g, "AES17 +3", b, 11, juce::Colour (0xff34434d), juce::Justification::centred);
+        }
     }
     in.removeFromTop (8);
     {
@@ -399,10 +420,10 @@ void MainView::paintLevelCard (juce::Graphics& g, R r)
     auto btn = R (r.getX() + 20, r.getBottom() - 18 - 40, r.getWidth() - 40, 40);
     if (s.isMatched())
     {
-        g.setColour (cyan.withAlpha (0.10f)); g.fillRoundedRectangle (btn, 20);
+        key3d (g, btn, 20, juce::Colour (0xff163a40), juce::Colour (0xff0d2328));
         g.setColour (cyan); g.drawRoundedRectangle (btn.reduced (0.5f), 20, 1);
-        txt (g, U ("Igualado  \xc2\xb7  quitar"), btn, 14, cyan, juce::Justification::centred, true);
-        check (g, { btn.getX() + 70, btn.getCentreY() }, 5, cyan);
+        txt (g, U ("Igualado  \xc2\xb7  quitar"), btn.withTrimmedLeft (28), 14, cyan, juce::Justification::centred, true);
+        check (g, { btn.getCentreX() - 64, btn.getCentreY() }, 5, cyan);
         hit (btn, [this] { s.unmatch(); });
     }
     else
@@ -456,9 +477,7 @@ void MainView::paintStage (juce::Graphics& g, R r)
     const double prog = re > rs ? (s.getPosition() - rs) / (re - rs) : 0.0;
     paintRing (g, c, 88, tr ? &tr->overview : nullptr, prog, cyan, teal2);
     R inner (c.x - 88, c.y - 88, 176, 176);
-    juce::ColourGradient gr (juce::Colour (0xff18333c), c.x, c.y - 30, juce::Colour (0xff0b161d), c.x, c.y + 88, true);
-    g.setGradientFill (gr); g.fillEllipse (inner);
-    g.setColour (juce::Colour (0xff23414b)); g.drawEllipse (inner, 1.0f);
+    sphere (g, inner, juce::Colour (0xff1c3a44), juce::Colour (0xff081216), juce::Colour (0xff23414b));
     spaced (g, juce::String (juce::CharPointer_UTF8 ("VERSI\xc3\x93N")), R (inner.getX(), inner.getY() + 30, inner.getWidth(), 14), Fonts::get().ui (10), 3.0f, muted, juce::Justification::centred);
     const int pos = s.positionOf (s.getCurrentTrack());
     g.setColour (cyan); g.setFont (Fonts::get().number (84));
@@ -471,7 +490,7 @@ void MainView::paintStage (juce::Graphics& g, R r)
     for (int sgn : { -1, 1 })
     {
         R b (c.x + sgn * 190 - 23, c.y - 23, 46, 46);
-        g.setColour (panel); g.fillEllipse (b); g.setColour (line); g.drawEllipse (b, 1);
+        glossyCircle (g, b, false);
         chevron (g, b.getCentre(), 6, sgn > 0, soft);
         hit (b, [this, sgn] { step (sgn); });
     }
@@ -494,8 +513,7 @@ void MainView::paintChoiceCard (juce::Graphics& g, R r)
         {
             R b (row.getX() + (float) (i - 1) * 46, row.getY(), 40, 40);
             const bool on = tr && i <= tr->stars;
-            g.setColour (on ? selFill : well); g.fillRoundedRectangle (b, 10);
-            g.setColour (on ? selEdge : line); g.drawRoundedRectangle (b.reduced (0.5f), 10, 1);
+            if (on) key3d (g, b, 10, juce::Colour (0xff1b4a50), juce::Colour (0xff0f2b30)); else key3d (g, b, 10);
             starShape (g, b.getCentre(), 9, true, on ? cyan : juce::Colour (0xff3a4a55));
             hit (b, [this, cur, i] { auto t = s.getTrack (cur); s.setStars (cur, (t && t->stars == i) ? i - 1 : i); });
         }
@@ -504,8 +522,8 @@ void MainView::paintChoiceCard (juce::Graphics& g, R r)
     {
         auto b = in.removeFromTop (38);
         const bool fav = s.favourite == cur && cur >= 0;
-        g.setColour (fav ? cyan.withAlpha (0.12f) : juce::Colour (0xff121b23)); g.fillRoundedRectangle (b, 19);
-        g.setColour (fav ? cyan : line); g.drawRoundedRectangle (b.reduced (0.5f), 19, 1);
+        if (fav) { key3d (g, b, 19, juce::Colour (0xff163a40), juce::Colour (0xff0d2328)); g.setColour (cyan); g.drawRoundedRectangle (b.reduced (0.5f), 19, 1); }
+        else key3d (g, b, 19);
         heart (g, { b.getCentreX() - 62, b.getCentreY() }, 6, fav, fav ? cyan : soft);
         txt (g, fav ? "Tu favorita" : "Elegir como favorita", b.withTrimmedLeft (18), 13, fav ? cyan : text, juce::Justification::centred);
         hit (b, [this, cur] { s.favourite = (s.favourite == cur ? -1 : cur); s.notify(); });
@@ -535,7 +553,7 @@ void MainView::paintFragment (juce::Graphics& g, R r)
     auto top = in.removeFromTop (28);
     label (g, "FRAGMENTO", top.removeFromLeft (100));
     const double L = s.getLongestLength();
-    if (fragChip != "Personalizado" || s.isFullSong())
+    if (dragAnchor < 0.0 && (fragChip != "Personalizado" || s.isFullSong()))
     {
         const double len = s.getRegionEnd() - s.getRegionStart();
         fragChip = s.isFullSong() ? "Completa" : std::abs (len - 60) < 0.5 ? "1:00" : std::abs (len - 90) < 0.5 ? "1:30" : std::abs (len - 120) < 0.5 ? "2:00" : "Personalizado";
@@ -545,32 +563,33 @@ void MainView::paintFragment (juce::Graphics& g, R r)
     float x = top.getX();
     for (auto& ch : chips)
     {
-        const float w = juce::String (ch.label).length() > 5 ? 112.0f : (juce::String (ch.label) == "Completa" ? 82.0f : 52.0f);
-        R b (x, top.getY(), w, 28);
-        pill (g, b, ch.label, fragChip == ch.label, 12, true);
-        const double len = ch.len;
         const juce::String name = ch.label;
+        const float w = name.length() > 8 ? 112.0f : (name == "Completa" ? 82.0f : 52.0f);
+        R b (x, top.getY(), w, 28);
+        if (fragChip == name) pill (g, b, name, true, 12, true); else { key3d (g, b, 14); txt (g, name, b, 12, muted, juce::Justification::centred); }
+        const double len = ch.len;
         hit (b, [this, len, name, L]
         {
             fragChip = name;
-            if (len == 0) s.setRegion (0, 0);
+            if (len == 0) s.setRegion (0, 0, false);
             else if (len > 0)
             {
-                double st = s.getRegionStart();
+                double st = s.isFullSong() ? (L > len + 30 ? std::floor (L * 0.3) : 0.0) : s.getRegionStart();
                 if (st + len > L) st = juce::jmax (0.0, L - len);
-                s.setRegion (st, st + len);
+                s.setRegion (st, st + len, false);
             }
-            else if (s.isFullSong()) s.setRegion (L * 0.2, L * 0.2 + juce::jmin (60.0, L * 0.5));
+            else if (s.isFullSong()) s.setRegion (L * 0.25, L * 0.25 + juce::jmin (60.0, L * 0.5), false);
             proc.remeasure (s.isMatched());
         });
         x += w + 8;
     }
-    const juce::String range = s.isFullSong() ? (juce::String (juce::CharPointer_UTF8 ("Toda la canci\xc3\xb3n \xc2\xb7 0:00 \xe2\x80\x93 ")) + fmtTime (L))
+    const juce::String range = s.isFullSong() ? (U ("Toda la canci\xc3\xb3n \xc2\xb7 0:00 \xe2\x80\x93 ") + fmtTime (L))
                                               : ("Desde " + fmtTime (s.getRegionStart()) + " hasta " + fmtTime (s.getRegionEnd()));
     txt (g, range, top, 12, soft, juce::Justification::centredRight);
 
-    in.removeFromTop (10);
-    auto wave = in.removeFromTop (46);
+    in.removeFromTop (8);
+    auto wave = in.removeFromTop (42);
+    well3d (g, wave.expanded (6, 3), 8);
     auto tr = s.getTrack (s.getCurrentTrack());
     const int bars = 140;
     const float bw = wave.getWidth() / (float) bars;
@@ -586,37 +605,62 @@ void MainView::paintFragment (juce::Graphics& g, R r)
         }
         const double t = ((double) k + 0.5) / bars * L;
         const bool inR = L <= 0 || (t >= rs && t <= re);
-        const float h = 6 + v * 38;
+        const float h = 5 + v * 32;
         g.setColour (inR ? cyan : teal2);
         g.fillRoundedRectangle (wave.getX() + k * bw + 0.5f, wave.getCentreY() - h * 0.5f, juce::jmax (1.0f, bw - 2.0f), h, 1.0f);
     }
-    if (L > 0)
+    if (L <= 0) return;
+    auto toX = [wave, L] (double t) { return wave.getX() + (float) (t / L) * wave.getWidth(); };
+    auto toT = [wave, L] (float px) { return juce::jlimit (0.0, L, (double) ((px - wave.getX()) / wave.getWidth()) * L); };
+
+    // clic en la onda: ir a ese punto. Con "Personalizado", arrastrar sobre la onda marca un fragmento nuevo.
+    dragHit (wave, [this, toT] (float px, float, bool start)
+             {
+                 const double t = toT (px);
+                 if (fragChip != "Personalizado") { if (start) s.seek (t); return; }
+                 if (start) { dragAnchor = t; return; }
+                 if (dragAnchor >= 0.0 && std::abs (t - dragAnchor) > 1.0)
+                     s.setRegion (juce::jmin (t, dragAnchor), juce::jmax (t, dragAnchor), false);
+             },
+             [this]
+             {
+                 if (dragAnchor >= 0.0 && fragChip == "Personalizado")
+                 {
+                     const double startT = dragAnchor;
+                     dragAnchor = -1.0;
+                     if (std::abs (s.getRegionStart() - startT) < 0.01 || std::abs (s.getRegionEnd() - startT) < 0.01) proc.remeasure (s.isMatched());
+                     else s.seek (startT);   // fue un clic: ir a ese punto
+                 }
+                 dragAnchor = -1.0;
+             });
+
+    if (! s.isFullSong())
     {
-        auto toX = [wave, L] (double t) { return wave.getX() + (float) (t / L) * wave.getWidth(); };
-        auto toT = [wave, L] (float px) { return juce::jlimit (0.0, L, (double) ((px - wave.getX()) / wave.getWidth()) * L); };
-        if (! s.isFullSong())
+        R reg (toX (rs), wave.getY() - 6, toX (re) - toX (rs), wave.getHeight() + 12);
+        g.setColour (cyan.withAlpha (0.08f)); g.fillRoundedRectangle (reg, 4);
+        // bordes arrastrables con agarradera
+        for (int edge = 0; edge < 2; ++edge)
         {
-            R reg (toX (rs), wave.getY() - 4, toX (re) - toX (rs), wave.getHeight() + 8);
-            g.setColour (cyan.withAlpha (0.07f)); g.fillRoundedRectangle (reg, 4);
-            g.setColour (cyan); g.fillRect (reg.getX(), reg.getY(), 2.0f, reg.getHeight()); g.fillRect (reg.getRight() - 2, reg.getY(), 2.0f, reg.getHeight());
-            // bordes arrastrables
-            for (int edge = 0; edge < 2; ++edge)
-            {
-                const float ex = edge == 0 ? reg.getX() : reg.getRight();
-                dragHit (R (ex - 8, reg.getY(), 16, reg.getHeight()), [this, edge, toT] (float px, float, bool)
-                {
-                    fragChip = "Personalizado";
-                    const double t = toT (px);
-                    if (edge == 0) s.setRegion (juce::jmin (t, s.getRegionEnd() - 2.0), s.getRegionEnd());
-                    else s.setRegion (s.getRegionStart(), juce::jmax (t, s.getRegionStart() + 2.0));
-                });
-            }
+            const float ex = edge == 0 ? reg.getX() : reg.getRight();
+            g.setColour (cyan); g.fillRect (ex - 1.0f, reg.getY(), 2.0f, reg.getHeight());
+            R grip (ex - 6, reg.getCentreY() - 11, 12, 22);
+            key3d (g, grip, 4, juce::Colour (0xff2fd4c8), juce::Colour (0xff1a8f88));
+            g.setColour (juce::Colour (0xff06121a)); g.fillRect (ex - 0.5f, grip.getY() + 6, 1.0f, 10.0f);
+            dragHit (R (ex - 10, reg.getY(), 20, reg.getHeight()),
+                     [this, edge, toT] (float px, float, bool)
+                     {
+                         fragChip = "Personalizado";
+                         const double t = toT (px);
+                         if (edge == 0) s.setRegion (juce::jmin (t, s.getRegionEnd() - 2.0), s.getRegionEnd(), false);
+                         else s.setRegion (s.getRegionStart(), juce::jmax (t, s.getRegionStart() + 2.0), false);
+                     },
+                     [this] { proc.remeasure (s.isMatched()); });
         }
-        const float px = toX (s.getPosition());
-        g.setColour (bright); g.fillRect (px - 1, wave.getY() - 4, 2.0f, wave.getHeight() + 8);
-        hit (wave, [] {});
-        dragHit (wave.withTrimmedLeft (0), [this, toT] (float x, float, bool) { s.seek (toT (x)); });
     }
+    const float px = toX (s.getPosition());
+    g.setColour (bright); g.fillRect (px - 1, wave.getY() - 6, 2.0f, wave.getHeight() + 12);
+    if (fragChip == "Personalizado")
+        txt (g, "Arrastra los bordes o marca el tramo sobre la onda", R (r.getX(), r.getBottom() - 2, r.getWidth() - 18, 0).withHeight (1), 10, faint, juce::Justification::centredRight);
 }
 
 void MainView::paintTable (juce::Graphics& g, R r)
@@ -630,6 +674,10 @@ void MainView::paintTable (juce::Graphics& g, R r)
                                   : s.cal == RmsCal::samply ? U ("Niveles en RMS \xc2\xb7 regla Samply") : U ("Niveles en RMS \xc2\xb7 AES17 +3 dB (Peace Monitor)");
         txt (g, note, strip, 11, dim);
         R b (strip.getRight() - 160, strip.getCentreY() - 13, 112, 26), add (strip.getRight() - 40, strip.getCentreY() - 13, 40, 26);
+        R nm (b.getX() - 8 - 122, b.getY(), 122, 26);
+        if (s.peekNames && ! s.revealed) { key3d (g, nm, 13, juce::Colour (0xff163a40), juce::Colour (0xff0d2328)); g.setColour (cyan); g.drawRoundedRectangle (nm.reduced (0.5f), 13, 1); txt (g, "Ocultar nombres", nm, 11, cyan, juce::Justification::centred); }
+        else ghost (g, nm, s.revealed ? "Nombres visibles" : "Ver nombres", 11, soft);
+        hit (nm, [this] { if (! s.revealed) s.peekNames = ! s.peekNames; });
         ghost (g, b, s.hideLevels ? "Mostrar niveles" : "Ocultar niveles", 11, soft);
         hit (b, [this] { s.hideLevels = ! s.hideLevels; });
         ghost (g, add, "+", 16, cyan);
@@ -674,19 +722,17 @@ void MainView::paintTable (juce::Graphics& g, R r)
         const float cy = row.getCentreY();
         txt (g, juce::String (p + 1).paddedLeft ('0', 2), R (cNum, row.getY(), 30, row.getHeight()), 13, faint);
         R pb (cPlay, cy - 15, 30, 30);
-        g.setColour (on ? cyan : juce::Colour (0xff16222c)); g.fillEllipse (pb);
-        if (! on) { g.setColour (line); g.drawEllipse (pb, 1); }
+        glossyCircle (g, pb, on);
         playIcon (g, pb, on ? juce::Colour (0xff06121a) : cyan, false);
         hit (pb, [this, idx] { s.selectTrack (idx); if (! s.isPlaying()) s.play(); });
         R chip (cChip, cy - 17, 160, 34);
-        g.setColour (well); g.fillRoundedRectangle (chip, 7);
-        g.setColour (line); g.drawRoundedRectangle (chip.reduced (0.5f), 7, 1);
+        key3d (g, chip, 7);
         g.setColour (trackColour (p)); g.fillRect (chip.getX(), chip.getY() + 1, 3.0f, chip.getHeight() - 2);
         g.fillEllipse (chip.getX() + 14, cy - 4.5f, 9, 9);
         txt (g, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + Session::letterFor (p), chip.withTrimmedLeft (32), 14, text);
         hit (chip, [this, idx] { s.selectTrack (idx); });
         const R fileR (cFile, row.getY(), cOrig - cFile - 10, row.getHeight());
-        if (s.revealed) txt (g, t->name, fileR, 13, soft);
+        if (s.revealed || s.peekNames) txt (g, t->name, fileR, 13, s.revealed ? soft : cyan);
         else
         {
             spaced (g, juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2")), fileR, Fonts::get().ui (14), 3.0f, faint);
@@ -724,13 +770,11 @@ void MainView::paintTable (juce::Graphics& g, R r)
 
 void MainView::paintDock (juce::Graphics& g)
 {
-    const float w = 640, h = 56;
-    R dock (((float) kW - w) * 0.5f, 836, w, h);
-    g.setColour (panel); g.fillRoundedRectangle (dock, h * 0.5f);
-    g.setColour (juce::Colour (0xff1f3440)); g.drawRoundedRectangle (dock.reduced (0.5f), h * 0.5f, 1);
-    R play (dock.getX() + 7, dock.getY() + 7, 42, 42);
-    g.setGradientFill (juce::ColourGradient (blue, play.getX(), play.getY(), cyan, play.getRight(), play.getBottom(), false));
-    g.fillEllipse (play);
+    const float w = 640, h = 52;
+    R dock (((float) kW - w) * 0.5f, 812, w, h);
+    key3d (g, dock, h * 0.5f, juce::Colour (0xff15202a), juce::Colour (0xff0c1319));
+    R play (dock.getX() + 6, dock.getY() + 5, 42, 42);
+    glossyCircle (g, play, true);
     playIcon (g, play, juce::Colour (0xff06121a), s.isPlaying());
     hit (play, [this] { togglePlay(); });
     R keep (play.getRight() + 10, dock.getY(), 250, h);
@@ -738,10 +782,10 @@ void MainView::paintDock (juce::Graphics& g)
     if (s.keepPosition.load()) check (g, { keep.getX() + 152, keep.getCentreY() }, 4.5f, cyan);
     hit (keep, [this] { s.keepPosition = ! s.keepPosition.load(); });
     g.setColour (line); g.fillRect (keep.getRight(), dock.getY() + 15, 1.0f, 26.0f);
-    R abxB (keep.getRight() + 10, dock.getY() + 8, 110, 40);
+    R abxB (keep.getRight() + 10, dock.getY() + 6, 110, 40);
     txt (g, "Prueba ABX", abxB, 13, soft, juce::Justification::centred);
     hit (abxB, [this] { setPage (Page::abx); });
-    R rev (dock.getRight() - 7 - 168, dock.getY() + 7, 168, 42);
+    R rev (dock.getRight() - 6 - 168, dock.getY() + 6, 168, 40);
     primary (g, rev, "Revelar nombres");
     hit (rev, [this] { s.revealed = true; setPage (Page::results); });
 }
@@ -783,8 +827,7 @@ void MainView::paintLive (juce::Graphics& g)
         for (int k = 0; k < 72; ++k) fake.push_back (juce::jlimit (0.05f, 1.0f, (sh + 40.0f) / 40.0f * (0.6f + 0.4f * std::abs (std::sin (k * 0.9f + spin)))));
         paintRing (g, c, 88, &fake, 1.0, cyan, teal2);
         R inner (c.x - 88, c.y - 88, 176, 176);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff18333c), c.x, c.y - 30, juce::Colour (0xff0b161d), c.x, c.y + 88, true));
-        g.fillEllipse (inner); g.setColour (juce::Colour (0xff23414b)); g.drawEllipse (inner, 1);
+        sphere (g, inner, juce::Colour (0xff1c3a44), juce::Colour (0xff081216), juce::Colour (0xff23414b));
         spaced (g, juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f EN VIVO")), R (inner.getX(), inner.getY() + 30, inner.getWidth(), 14), Fonts::get().ui (10), 3.0f, juce::Colour (0xffff8a8e), juce::Justification::centred);
         g.setColour (cyan); g.setFont (Fonts::get().number (84));
         g.drawText (a >= 0 ? Session::letterFor (hub.slot (a).letter.load()) : "-", R (inner.getX(), inner.getY() + 42, inner.getWidth(), 86), juce::Justification::centred);
@@ -831,7 +874,7 @@ void MainView::paintLive (juce::Graphics& g)
     }
     // tabla de instancias
     {
-        R r (28, 432, 1244, 380); card (g, r, 14);
+        R r (28, 432, 1244, 356); card (g, r, 14);
         auto in = r;
         auto head = in.removeFromTop (40);
         const float x0 = r.getX() + 16;
@@ -867,9 +910,10 @@ void MainView::paintLive (juce::Graphics& g)
                 hit (R (x0 + 1040 + (float) (k - 1) * 17, cy - 10, 17, 20), [sl, k] { auto& ss = LiveHub::get().slot (sl); ss.stars = ss.stars.load() == k ? k - 1 : k; });
         }
     }
-    R dock (((float) kW - 520) * 0.5f, 836, 520, 52);
-    g.setColour (panel); g.fillRoundedRectangle (dock, 26); g.setColour (juce::Colour (0xff1f3440)); g.drawRoundedRectangle (dock.reduced (0.5f), 26, 1);
+    R dock (((float) kW - 520) * 0.5f, 804, 520, 52);
+    key3d (g, dock, 26, juce::Colour (0xff15202a), juce::Colour (0xff0c1319));
     txt (g, juce::String (juce::CharPointer_UTF8 ("El DAW controla la reproducci\xc3\xb3n \xc2\xb7 teclas 1\xe2\x80\x93" "9 para cambiar")), dock.reduced (24, 0), 13, soft, juce::Justification::centred);
+    paintFooter (g);
 }
 
 // ============================================================================ Prueba ABX
@@ -885,31 +929,44 @@ void MainView::paintAbx (juce::Graphics& g)
         auto in = r.reduced (20, 18);
         label (g, juce::String (juce::CharPointer_UTF8 ("CONFIGURACI\xc3\x93N")), in.removeFromTop (16));
         in.removeFromTop (12);
-        txt (g, "Comparar", in.removeFromTop (18), 12, dim);
-        auto row = in.removeFromTop (38);
+        txt (g, "Comparar estas dos versiones de la tabla", in.removeFromTop (18), 12, dim);
+        auto row = in.removeFromTop (40);
         for (int k = 0; k < 2; ++k)
         {
-            R chip (row.getX() + k * 124.0f, row.getY(), 106, 38);
+            R chip (row.getX() + k * 124.0f, row.getY(), 106, 40);
             const int idx = k == 0 ? x.a : x.b;
-            g.setColour (well); g.fillRoundedRectangle (chip, 8); g.setColour (line); g.drawRoundedRectangle (chip.reduced (0.5f), 8, 1);
-            g.setColour (trackColour (juce::jmax (0, s.positionOf (idx)))); g.fillRect (chip.getX(), chip.getY() + 1, 3.0f, chip.getHeight() - 2);
-            txt (g, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + letterOf (idx), chip.withTrimmedLeft (14), 13, text);
-            hit (chip, [this, k, o]
+            const int pos = juce::jmax (0, s.positionOf (idx));
+            key3d (g, chip, 8);
+            g.setColour (trackColour (pos)); g.fillRect (chip.getX(), chip.getY() + 1, 3.0f, chip.getHeight() - 2);
+            g.fillEllipse (chip.getX() + 12, chip.getCentreY() - 4.5f, 9, 9);
+            txt (g, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + letterOf (idx), chip.withTrimmedLeft (28).withTrimmedRight (16), 13, text);
+            {
+                juce::Path pth; const float cx = chip.getRight() - 12, cy = chip.getCentreY();
+                pth.startNewSubPath (cx - 3.5f, cy - 2); pth.lineTo (cx, cy + 2); pth.lineTo (cx + 3.5f, cy - 2);
+                g.setColour (muted); g.strokePath (pth, juce::PathStrokeType (1.5f));
+            }
+            hit (chip, [this, k, o, chip]
             {
                 if (o.size() < 2) return;
-                int& sel = k == 0 ? s.abx.a : s.abx.b;
-                const int other = k == 0 ? s.abx.b : s.abx.a;
-                int p = s.positionOf (sel);
-                do { p = (p + 1) % (int) o.size(); } while (o[(size_t) p] == other);
-                const int na = k == 0 ? o[(size_t) p] : s.abx.a, nb = k == 0 ? s.abx.b : o[(size_t) p];
-                s.startAbx (na, nb, s.abx.trials);
+                juce::PopupMenu m;
+                const int other = k == 0 ? s.abx.b : s.abx.a, mine = k == 0 ? s.abx.a : s.abx.b;
+                for (size_t p = 0; p < o.size(); ++p)
+                    if (o[p] != other)
+                        m.addItem ((int) p + 1, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + Session::letterFor ((int) p), true, o[p] == mine);
+                m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (chip.toNearestInt())).withMinimumWidth (120),
+                                 [this, k, o] (int r)
+                                 {
+                                     if (r <= 0) return;
+                                     const int pick = o[(size_t) (r - 1)];
+                                     s.startAbx (k == 0 ? pick : s.abx.a, k == 0 ? s.abx.b : pick, s.abx.trials);
+                                 });
             });
-            if (k == 0) txt (g, "vs", R (chip.getRight(), row.getY(), 18, 38), 12, dim, juce::Justification::centred);
+            if (k == 0) txt (g, "vs", R (chip.getRight(), row.getY(), 18, 40), 12, dim, juce::Justification::centred);
         }
         in.removeFromTop (14);
         txt (g, "Intentos", in.removeFromTop (18), 12, dim);
         auto seg = in.removeFromTop (32);
-        g.setColour (well); g.fillRoundedRectangle (seg, 16); g.setColour (line); g.drawRoundedRectangle (seg.reduced (0.5f), 16, 1);
+        well3d (g, seg, 16);
         const int opts[] = { 8, 16, 25 };
         for (int k = 0; k < 3; ++k)
         {
@@ -924,7 +981,7 @@ void MainView::paintAbx (juce::Graphics& g)
         line2 ("Al cambiar", s.keepPosition.load() ? juce::String (juce::CharPointer_UTF8 ("Misma posici\xc3\xb3n")) : juce::String ("Inicio"));
         line2 ("Fragmento", s.isFullSong() ? juce::String ("Completa") : fmtTime (s.getRegionStart()) + juce::String (juce::CharPointer_UTF8 (" \xe2\x80\x93 ")) + fmtTime (s.getRegionEnd()));
         line2 (juce::String (juce::CharPointer_UTF8 ("Igualaci\xc3\xb3n")), s.isMatched() ? "Igualadas" : "Sin igualar");
-        txt (g, "Escucha A, B y X las veces que quieras. Luego decide si X es A o B. El marcador se muestra al terminar.", R (r.getX() + 20, r.getBottom() - 80, r.getWidth() - 40, 60), 11, faint);
+        txt (g, U ("Escucha las dos versiones y la X las veces que quieras. La X es en secreto una de las dos: decide cu\xc3\xa1l es. El marcador se muestra al terminar."), R (r.getX() + 20, r.getBottom() - 80, r.getWidth() - 40, 60), 11, faint);
     }
     // centro
     {
@@ -932,13 +989,23 @@ void MainView::paintAbx (juce::Graphics& g)
         const int done = (int) x.results.size();
         spaced (g, x.finished() ? juce::String ("PRUEBA TERMINADA") : "INTENTO " + juce::String (juce::jmin (done + 1, x.trials)) + " DE " + juce::String (x.trials),
                 R (300, 110, 700, 20), Fonts::get().ui (12, true), 3.0f, muted, juce::Justification::centred);
+        // los dos circulos llevan la MISMA letra y color que la tabla (por ejemplo B y D)
+        const juce::String la = letterOf (x.a), lb = letterOf (x.b);
         for (int k = 0; k < 2; ++k)
         {
-            R b (c.x + (k == 0 ? -245.0f : 161.0f), c.y - 42, 84, 84);
+            R b (c.x + (k == 0 ? -250.0f : 166.0f), c.y - 42, 84, 84);
             const bool on = x.listening == k;
-            if (on) { g.setColour (cyan); g.fillEllipse (b); } else { g.setColour (panel); g.fillEllipse (b); g.setColour (selEdge); g.drawEllipse (b, 1); }
-            g.setColour (on ? juce::Colour (0xff06121a) : cyan); g.setFont (Fonts::get().number (36));
-            g.drawText (k == 0 ? "A" : "B", b, juce::Justification::centred);
+            const juce::Colour tc = trackColour (juce::jmax (0, s.positionOf (k == 0 ? x.a : x.b)));
+            juce::Path pp; pp.addEllipse (b);
+            juce::DropShadow (on ? tc.withAlpha (0.45f) : juce::Colours::black.withAlpha (0.55f), on ? 18 : 8, { 0, 3 }).drawForPath (g, pp);
+            g.setGradientFill (juce::ColourGradient (on ? tc.brighter (0.2f) : juce::Colour (0xff1d2a35), b.getCentreX(), b.getY(), on ? tc.darker (0.35f) : juce::Colour (0xff0d151c), b.getCentreX(), b.getBottom(), false));
+            g.fillEllipse (b);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (on ? 0.30f : 0.08f), 0, b.getY(), juce::Colours::white.withAlpha (0.0f), 0, b.getCentreY(), false));
+            g.fillEllipse (b.reduced (10, 4).withHeight (40));
+            g.setColour (on ? juce::Colours::black.withAlpha (0.25f) : tc); g.drawEllipse (b, on ? 1.0f : 1.6f);
+            g.setColour (on ? juce::Colour (0xff06121a) : tc); g.setFont (Fonts::get().number (40));
+            g.drawText (k == 0 ? la : lb, b, juce::Justification::centred);
+            txt (g, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + (k == 0 ? la : lb), R (b.getX() - 30, b.getBottom() + 8, b.getWidth() + 60, 16), 12, muted, juce::Justification::centred);
             hit (b, [this, k] { s.abxListen (k); if (! s.isPlaying()) s.play(); });
         }
         const bool xOn = x.listening == 2;
@@ -950,17 +1017,17 @@ void MainView::paintAbx (juce::Graphics& g)
         g.setColour (orangeLt); g.setFont (Fonts::get().number (80)); g.drawText ("X", xb.withTrimmedBottom (20), juce::Justification::centred);
         spaced (g, U ("\xc2\xbf" "CU\xc3\x81L ES?"), R (xb.getX(), xb.getBottom() - 46, xb.getWidth(), 14), Fonts::get().ui (10), 3.0f, juce::Colour (0xffc9b79f), juce::Justification::centred);
         hit (xb, [this] { s.abxListen (2); if (! s.isPlaying()) s.play(); });
-        txt (g, juce::String ("Sonando: ") + (x.listening == 2 ? "X (desconocida)" : (x.listening == 0 ? juce::String ("A") : juce::String ("B"))) + (s.isPlaying() ? "" : "  (pausa)"),
+        txt (g, juce::String ("Sonando: ") + (x.listening == 2 ? juce::String ("X (es ") + la + " o " + lb + ", no se sabe)" : juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + (x.listening == 0 ? la : lb)) + (s.isPlaying() ? "" : "  (pausa)"),
              R (300, c.y + 120, 700, 20), 13, muted, juce::Justification::centred);
         for (int k = 0; k < 2; ++k)
         {
             R b (c.x + (k == 0 ? -200.0f : 10.0f), c.y + 160, 190, 54);
             g.setColour (orange.withAlpha (0.08f)); g.fillRoundedRectangle (b, 27);
             g.setColour (orange.withAlpha (x.finished() ? 0.3f : 1.0f)); g.drawRoundedRectangle (b.reduced (0.5f), 27, 1);
-            txt (g, k == 0 ? "X es A" : "X es B", b, 16, orangeLt.withAlpha (x.finished() ? 0.4f : 1.0f), juce::Justification::centred, true);
+            txt (g, "X es " + (k == 0 ? la : lb), b, 16, orangeLt.withAlpha (x.finished() ? 0.4f : 1.0f), juce::Justification::centred, true);
             hit (b, [this, k] { s.abxAnswer (k == 0); });
         }
-        txt (g, juce::String (juce::CharPointer_UTF8 ("Teclas: 1 = A \xc2\xb7 2 = B \xc2\xb7 3 = X \xc2\xb7 \xe2\x86\x90 / \xe2\x86\x92 responder \xc2\xb7 espacio reproduce")),
+        txt (g, juce::String (juce::CharPointer_UTF8 ("Teclas: 1 = ")) + la + U (" \xc2\xb7 2 = ") + lb + U (" \xc2\xb7 3 = X \xc2\xb7 \xe2\x86\x90 / \xe2\x86\x92 responder \xc2\xb7 espacio reproduce"),
              R (300, c.y + 228, 700, 18), 11, faint, juce::Justification::centred);
     }
     // marcador
@@ -1020,7 +1087,7 @@ void MainView::paintAbx (juce::Graphics& g)
         txt (g, "Ver resultado", vr, 13, juce::Colour (0xff1a0f06), juce::Justification::centred, true);
         hit (vr, [this] { s.revealed = true; setPage (Page::results); });
     }
-    paintFooterSignature (g, 862);
+    paintFooter (g);
 }
 
 // ============================================================================ Ajustes
@@ -1032,7 +1099,7 @@ void MainView::paintSettings (juce::Graphics& g)
     hit (back, [this] { setPage (proc.getMode() == UnityBlindProcessor::live ? Page::live : Page::files); });
     g.setColour (text); g.setFont (Fonts::get().brandLight (26));
     g.drawText ("AJUSTES", R (82, 22, 300, 30), juce::Justification::centredLeft);
-    txt (g, U ("Se guardan con la sesi\xc3\xb3n del DAW"), R (82, 50, 400, 16), 11, faint);
+    txt (g, U ("Se guardan autom\xc3\xa1ticamente"), R (82, 50, 400, 16), 11, faint);
     logo (g, { (float) kW * 0.5f, 28 }, 20);
 
     auto toggle = [&] (juce::Rectangle<float> row, const juce::String& lab, const juce::String& hint, bool on, juce::Colour acc, std::function<void()> f)
@@ -1046,7 +1113,7 @@ void MainView::paintSettings (juce::Graphics& g)
     };
     auto segment = [&] (juce::Rectangle<float> seg, juce::StringArray opts, int sel, juce::Colour acc, std::function<void (int)> f)
     {
-        g.setColour (well); g.fillRoundedRectangle (seg, seg.getHeight() * 0.5f); g.setColour (line); g.drawRoundedRectangle (seg.reduced (0.5f), seg.getHeight() * 0.5f, 1);
+        well3d (g, seg, seg.getHeight() * 0.5f);
         const float w = (seg.getWidth() - 6) / (float) opts.size();
         for (int k = 0; k < opts.size(); ++k)
         {
@@ -1064,7 +1131,8 @@ void MainView::paintSettings (juce::Graphics& g)
         segment (in.removeFromTop (32), { "RMS", "LUFS" }, (int) s.meter, cyan, [this] (int k) { s.meter = (MeterMode) k; if (s.isMatched()) s.match(); });
         in.removeFromTop (12);
         txt (g, juce::String (juce::CharPointer_UTF8 ("Calibraci\xc3\xb3n RMS")), in.removeFromTop (18), 12, dim);
-        segment (in.removeFromTop (32), { "Samply", "AES17 +3 dB" }, (int) s.cal, cyan, [this] (int k) { s.cal = (RmsCal) k; });
+        if (s.meter == MeterMode::rms) segment (in.removeFromTop (32), { "Samply", "AES17 +3 dB" }, (int) s.cal, cyan, [this] (int k) { s.cal = (RmsCal) k; });
+        else { auto off = in.removeFromTop (32); well3d (g, off, 16); txt (g, "Solo para RMS", off, 12, juce::Colour (0xff3a4a55), juce::Justification::centred); }
         in.removeFromTop (12);
         auto rr = in.removeFromTop (24); txt (g, "Igualar a", rr, 13, text); txt (g, juce::String (juce::CharPointer_UTF8 ("La m\xc3\xa1s baja")), rr, 13, soft, juce::Justification::centredRight);
         rr = in.removeFromTop (24); txt (g, juce::String (juce::CharPointer_UTF8 ("L\xc3\xadmite / techo")), rr, 13, text); txt (g, "Ninguno", rr, 13, soft, juce::Justification::centredRight);
@@ -1144,6 +1212,15 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, "CSV (Excel, Numbers, Google Sheets)", R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
         R cb (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, cb, "Guardar", 12, text);
         hit (cb, [this] { exportCsv(); });
+        if (showAudioSettings != nullptr)
+        {
+            in.removeFromTop (8);
+            rr = in.removeFromTop (40);
+            txt (g, "Interfaz de audio", R (rr.getX(), rr.getY(), rr.getWidth(), 20), 13, text);
+            txt (g, "Salida, frecuencia y buffer (tu Apollo)", R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
+            R ab (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, ab, "Configurar", 12, cyan);
+            hit (ab, [] { if (showAudioSettings) showAudioSettings(); });
+        }
         in.removeFromTop (8);
         rr = in.removeFromTop (40);
         txt (g, "Vaciar la prueba", R (rr.getX(), rr.getY(), rr.getWidth(), 20), 13, text);
@@ -1151,8 +1228,7 @@ void MainView::paintSettings (juce::Graphics& g)
         R vb (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, vb, "Vaciar", 12, juce::Colour (0xffff8a8e));
         hit (vb, [this] { s.clear(); });
     }
-    paintFooterSignature (g, 840);
-    txt (g, U ("Peace Audio Labs \xc2\xb7 v" JucePlugin_VersionString), R (0, 866, (float) kW, 16), 11, faint, juce::Justification::centred);
+    paintFooter (g);
 }
 
 // ============================================================================ Resultados
@@ -1223,7 +1299,7 @@ void MainView::paintResults (juce::Graphics& g)
     }
     // tabla final
     {
-        R r (28, 400, 1244, 410); card (g, r, 14);
+        R r (28, 400, 1244, 396); card (g, r, 14);
         auto in = r;
         auto head = in.removeFromTop (40);
         const float x0 = r.getX() + 16;
@@ -1257,8 +1333,8 @@ void MainView::paintResults (juce::Graphics& g)
             ++place;
         }
     }
-    R dock (((float) kW - 600) * 0.5f, 832, 600, 52);
-    g.setColour (panel); g.fillRoundedRectangle (dock, 26); g.setColour (juce::Colour (0xff1f3440)); g.drawRoundedRectangle (dock.reduced (0.5f), 26, 1);
+    R dock (((float) kW - 600) * 0.5f, 808, 600, 52);
+    key3d (g, dock, 26, juce::Colour (0xff15202a), juce::Colour (0xff0c1319));
     R a (dock.getX() + 12, dock.getY() + 6, 150, 40), b (a.getRight() + 4, a.getY(), 170, 40), c (dock.getRight() - 6 - 160, dock.getY() + 6, 160, 40);
     txt (g, "Exportar CSV", a, 13, soft, juce::Justification::centred); hit (a, [this] { exportCsv(); });
     txt (g, "Exportar WAV igualados", b, 13, soft, juce::Justification::centred); hit (b, [this] { exportWavs(); });
@@ -1269,5 +1345,6 @@ void MainView::paintResults (juce::Graphics& g)
         s.favourite = -1; s.abx = {}; s.revealed = false; s.shuffle();
         setPage (Page::files);
     });
+    paintFooter (g);
 }
 } // namespace ub

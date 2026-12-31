@@ -70,7 +70,7 @@ int main (int argc, char** argv)
         std::printf ("%s\n", f.getFullPathName().toRawUTF8());
     };
     shot ("1-archivos.png");
-    s.startAbx (0, 1, 16);
+    { auto o = s.getOrder(); s.startAbx (o[1], o[3], 16); }
     for (int i = 0; i < 9; ++i) s.abxAnswer (i % 3 != 0);
     view.setPage (ub::MainView::Page::abx);
     shot ("2-abx.png");

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(UNITY_BLIND_PRO VERSION 1.0.0)
+project(UNITY_BLIND_PRO VERSION 1.0.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,13 +19,25 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+# Icono del programa (el mismo del instalador). Lo genera packaging/artwork/make_art.py antes de compilar.
+set(UB_ICON "${CMAKE_CURRENT_SOURCE_DIR}/packaging/artwork/UnityBlindPro-Icono.png")
+if(EXISTS "${UB_ICON}")
+    set(UB_ICON_ARGS ICON_BIG "${UB_ICON}" ICON_SMALL "${UB_ICON}")
+else()
+    message(STATUS "Sin icono (packaging/artwork/UnityBlindPro-Icono.png): el programa usara el icono por defecto")
+    set(UB_ICON_ARGS "")
+endif()
+
+# Solo programa independiente (sin plugin), por decision de Nacho Peace. El motor queda listo por si
+# algun dia se quiere volver a sacar el plugin: basta con anadir VST3 / AU en FORMATS.
 juce_add_plugin(UnityBlindPro
     COMPANY_NAME                "Peace Audio Labs"
     COMPANY_WEBSITE             "https://www.peaceaudiolabspro.com"
     BUNDLE_ID                   com.peaceaudiolabs.unityblindpro
     PLUGIN_MANUFACTURER_CODE    PeaL
     PLUGIN_CODE                 Ubl1
-    FORMATS                     VST3 AU Standalone
+    FORMATS                     Standalone
+    ${UB_ICON_ARGS}
     PRODUCT_NAME                "Unity Blind Pro"
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
@@ -76,11 +88,15 @@ target_link_libraries(UnityBlindPro
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# Programa independiente con ventana propia (minimizar, maximizar / pantalla completa, cerrar)
+target_sources(UnityBlindPro_Standalone PRIVATE Source/StandaloneApp.cpp)
+target_compile_definitions(UnityBlindPro_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+
 # ---------------------------------------------------------------- Instalador de Windows
-# build/installer/UnityBlindPro-<version>-Windows-Installer.exe (VST3 + programa + desinstalador, Inno Setup)
+# build/installer/UnityBlindPro-<version>-Windows-Installer.exe (programa + desinstalador, Inno Setup)
 option(UB_BUILD_INSTALLER "Crear el instalador de Windows" ON)
 set(UB_INSTALLER_DIR "${CMAKE_CURRENT_BINARY_DIR}/installer")
-if(UB_BUILD_INSTALLER AND WIN32 AND TARGET UnityBlindPro_VST3)
+if(UB_BUILD_INSTALLER AND WIN32 AND TARGET UnityBlindPro_Standalone)
     if(NOT UB_ISCC)
         set(_inno_pkg "${CMAKE_CURRENT_BINARY_DIR}/innosetup.nupkg")
         set(_inno_dir "${CMAKE_CURRENT_BINARY_DIR}/innosetup")
@@ -108,7 +124,7 @@ if(UB_BUILD_INSTALLER AND WIN32 AND TARGET UnityBlindPro_VST3)
                     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/UnityBlindPro.iss"
             COMMENT "Creando el instalador de Windows"
             VERBATIM)
-        add_dependencies(UnityBlindInstaller UnityBlindPro_VST3 UnityBlindPro_Standalone)
+        add_dependencies(UnityBlindInstaller UnityBlindPro_Standalone)
     else()
         message(WARNING "No se encontro Inno Setup: no se creara el instalador de Windows")
     endif()

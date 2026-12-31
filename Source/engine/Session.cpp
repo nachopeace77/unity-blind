@@ -163,14 +163,17 @@ double Session::getRegionEnd() const
     return e <= 0.0 ? longest : juce::jmin (e, longest > 0 ? longest : e);
 }
 
-void Session::setRegion (double s, double e)
+void Session::setRegion (double s, double e, bool remeasure)
 {
     regionStart = juce::jmax (0.0, s);
     regionEndRaw = (e > 0.0 && e > s + 1.0) ? e : 0.0;
     if (position.load() < regionStart.load() || position.load() >= getRegionEnd()) seek (regionStart.load());
-    const bool wasMatched = matched.load();
-    measureAll();
-    if (wasMatched) match();
+    if (remeasure)
+    {
+        const bool wasMatched = matched.load();
+        measureAll();
+        if (wasMatched) match();
+    }
     notify();
 }
 

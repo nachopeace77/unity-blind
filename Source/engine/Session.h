@@ -73,9 +73,10 @@ public:
     static juce::String letterFor (int position) { return juce::String::charToString ((juce::juce_wchar) ('A' + position)); }
     int positionOf (int trackIndex) const;
     bool revealed = false;
+    bool peekNames = false;       // ver los nombres en la tabla sin ir a Resultados
 
     // ------------------------------------------------------------------ fragmento
-    void setRegion (double startSec, double endSec);   // end <= 0 = cancion completa
+    void setRegion (double startSec, double endSec, bool remeasure = true);   // end <= 0 = cancion completa
     double getRegionStart() const { return regionStart.load(); }
     double getRegionEnd() const;                        // fin efectivo
     bool isFullSong() const { return regionEndRaw.load() <= 0.0; }

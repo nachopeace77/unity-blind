@@ -7,10 +7,12 @@ UnityBlindEditor::UnityBlindEditor (UnityBlindProcessor& p)
 {
     addAndMakeVisible (view);
     // la interfaz se dibuja a 1300 x 900 y se escala (mismo aspecto en Windows y Mac)
-    setResizable (true, true);
-    setResizeLimits (650, 450, 1950, 1350);
-    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) ub::MainView::kW / ub::MainView::kH);
-    setSize (1040, 720);
+    const bool standalone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+    setResizable (true, ! standalone);
+    setResizeLimits (650, 450, 10000, 10000);
+    // en el plugin se mantiene la proporcion; en el programa la ventana es libre (maximizar) y la interfaz se centra
+    if (! standalone) if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) ub::MainView::kW / ub::MainView::kH);
+    setSize (standalone ? 1300 : 1040, standalone ? 900 : 720);
 }
 
 void UnityBlindEditor::paint (juce::Graphics& g)
@@ -21,7 +23,8 @@ void UnityBlindEditor::paint (juce::Graphics& g)
 void UnityBlindEditor::resized()
 {
     const float sc = juce::jmin ((float) getWidth() / ub::MainView::kW, (float) getHeight() / ub::MainView::kH);
-    view.setTransform (juce::AffineTransform::scale (sc));
+    const float ox = ((float) getWidth() - ub::MainView::kW * sc) * 0.5f, oy = ((float) getHeight() - ub::MainView::kH * sc) * 0.5f;
+    view.setTransform (juce::AffineTransform::scale (sc).translated (ox, oy));
     view.setBounds (0, 0, ub::MainView::kW, ub::MainView::kH);
 }
 
