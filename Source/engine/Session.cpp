@@ -1,5 +1,6 @@
 // Unity Blind Pro - Peace Audio Labs
 #include "Session.h"
+#include "../gui/Lang.h"
 
 namespace ub
 {
@@ -26,9 +27,9 @@ void Session::notify()
 juce::String Session::addFile (const juce::File& f)
 {
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
-    if (reader == nullptr) return "No se pudo abrir " + f.getFileName();
-    if (reader->lengthInSamples <= 0) return f.getFileName() + " esta vacio";
-    if (reader->lengthInSamples > (juce::int64) reader->sampleRate * 60 * 30) return f.getFileName() + " dura mas de 30 minutos";
+    if (reader == nullptr) return ub::tr ("No se pudo abrir ") + f.getFileName();
+    if (reader->lengthInSamples <= 0) return f.getFileName() + ub::tr (" esta vacio");
+    if (reader->lengthInSamples > (juce::int64) reader->sampleRate * 60 * 30) return f.getFileName() + ub::tr (" dura mas de 30 minutos");
 
     auto t = std::make_shared<Track>();
     t->file = f;

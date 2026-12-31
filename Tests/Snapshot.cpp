@@ -131,6 +131,71 @@ int main (int argc, char** argv)
     }
     view.closeDropdown();
 
+    // 1.0.3: 10 versiones de 43 s (como la carpeta "1176 pureba"): Resultados con desplazamiento y tramos apagados
+    {
+        UnityBlindProcessor p2;
+        p2.prepareToPlay (48000, 512);
+        auto& s2 = p2.session;
+        for (int k = 0; k < 10; ++k)
+            s2.addFile (makeMaster (tmp, "Voz_1176_v" + juce::String (k + 1) + ".wav", 0.30 + 0.02 * k, 20 + k, 43));
+        s2.measureAll();
+        s2.match();
+        s2.setStars (3, 4); s2.favourite = 3;
+        ub::MainView v2 (p2);
+        auto shot2 = [&] (const char* name)
+        {
+            v2.repaint();
+            auto img = v2.createComponentSnapshot (v2.getLocalBounds(), true, 1.0f);
+            juce::PNGImageFormat png;
+            auto f = out.getChildFile (name);
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            png.writeImageToStream (img, os);
+            std::printf ("%s\n", f.getFullPathName().toRawUTF8());
+        };
+        v2.setPage (ub::MainView::Page::files);
+        shot2 ("1176-archivos-43s.png");
+        s2.revealed = true;
+        v2.setPage (ub::MainView::Page::results);
+        shot2 ("1176-resultados-arriba.png");
+        juce::MouseWheelDetails wd {}; wd.deltaY = -0.14f * 3;
+        v2.mouseWheelMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0, 0, 0, 0, 0, &v2, &v2, juce::Time(), {}, juce::Time(), 1, false), wd);
+        shot2 ("1176-resultados-abajo.png");
+    }
+
+    // Paginas a pantalla completa (1920 x 1017 -> tamano logico 1699 x 900)
+    {
+        view.setSize (1699, 900);
+        view.setPage (ub::MainView::Page::files);   shot ("max-1-archivos.png");
+        view.setPage (ub::MainView::Page::abx);     shot ("max-2-abx.png");
+        view.setPage (ub::MainView::Page::settings);shot ("max-3-ajustes.png");
+        view.setPage (ub::MainView::Page::results); shot ("max-4-resultados.png");
+        view.showWelcome ("Universal Audio USB");   shot ("max-5-bienvenida.png");
+        view.setPage (ub::MainView::Page::files);
+        view.startTour (4);                         shot ("max-6-tutorial.png");
+        view.startTour (-1);
+        view.setSize (1300, 1300);
+        view.setPage (ub::MainView::Page::files);   shot ("cuadrada-archivos.png");
+        view.setSize (1300, 900);
+    }
+
+    // Ingles (1.0.3)
+    {
+        ub::currentLang() = ub::Lang::en;
+        view.setSize (1699, 900);
+        view.setPage (ub::MainView::Page::files);   shot ("en-1-files.png");
+        view.setPage (ub::MainView::Page::abx);     shot ("en-2-abx.png");
+        view.setPage (ub::MainView::Page::settings);shot ("en-3-settings.png");
+        view.setPage (ub::MainView::Page::results); shot ("en-4-results.png");
+        view.showWelcome ("Universal Audio USB");   shot ("en-5-welcome.png");
+        view.setPage (ub::MainView::Page::files);
+        view.startTour (2);                         shot ("en-6-tour.png");
+        view.startTour (-1);
+        ub::currentLang() = ub::Lang::es;
+        view.setPage (ub::MainView::Page::settings);shot ("max-3b-ajustes-idioma.png");
+        view.setSize (1300, 900);
+    }
+
     // Ventana completa a distintos tamanos (escala + fondo continuo en los margenes)
     {
         UnityBlindEditor ed (proc);
@@ -147,6 +212,7 @@ int main (int argc, char** argv)
         };
         winShot ("ventana-maximizada-1920x1017.png", 1920, 1017);
         winShot ("ventana-normal-1300x900.png", 1300, 900);
+        winShot ("ventana-cuadrada-900x900.png", 900, 900);
         winShot ("ventana-chica-780x540.png", 780, 540);
     }
     ub::audioBridge = nullptr;

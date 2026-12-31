@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "AudioSetup.h"
+#include "Lang.h"
 
 namespace ub
 {
@@ -22,6 +23,7 @@ public:
     ~MainView() override;
 
     void paint (juce::Graphics&) override;
+    void resized() override { W = (float) getWidth(); H = (float) getHeight(); }
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -37,7 +39,7 @@ public:
     void closeDropdown() { dropdown.open = false; tourStep = -1; }
     void showWelcome (const juce::String& det) { detected = det; page = Page::welcome; repaint(); }
     Page getPage() const { return page; }
-    void showMessage (const juce::String& m) { message = m; messageUntil = juce::Time::getMillisecondCounter() + 4000; repaint(); }
+    void showMessage (const juce::String& m) { message = ub::tr (m); messageUntil = juce::Time::getMillisecondCounter() + 4000; repaint(); }
 
 private:
     void timerCallback() override;
@@ -112,6 +114,10 @@ private:
     Page page = Page::files;
     juce::String fragChip = "Completa";
     int tableScroll = 0;
+    float W = (float) kW, H = (float) kH;   // tamano logico actual (minimo 1300 x 900)
+    struct FilesLayout { juce::Rectangle<float> level, stage, choice, fragment, table; };
+    FilesLayout filesLayout() const;
+    int resultsScroll = 0;
     juce::String message;
     juce::uint32 messageUntil = 0;
     std::unique_ptr<juce::FileChooser> chooser;

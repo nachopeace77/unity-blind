@@ -121,20 +121,37 @@ public:
         {
             if (! t->getTypeName().containsIgnoreCase ("ASIO")) continue;
             t->scanForDevices();
+            // 1.0.2: puede haber varios drivers de Universal Audio registrados (Thunderbolt, USB, FireWire antiguo...).
+            // Se prueban en orden (FireWire al final) y se queda el primero que de verdad abre.
+            juce::StringArray candidates, legacy;
             for (auto& n : t->getDeviceNames (false))
                 if (n.containsIgnoreCase ("Universal Audio") || n.containsIgnoreCase ("UAD") || n.containsIgnoreCase ("Apollo"))
-                {
-                    dm.setCurrentAudioDeviceType (t->getTypeName(), true);
-                    auto setup = dm.getAudioDeviceSetup();
-                    setup.outputDeviceName = n;
-                    setup.inputDeviceName = n;
-                    setup.inputChannels.clear();
-                    setup.useDefaultInputChannels = false;
-                    setup.useDefaultOutputChannels = true;
-                    dm.setAudioDeviceSetup (setup, true);
-                    holder.saveAudioDeviceState();
-                    return n;
-                }
+                    (n.containsIgnoreCase ("FireWire") ? legacy : candidates).add (n);
+            candidates.addArray (legacy);
+            if (candidates.isEmpty()) continue;
+
+            const auto previousType = dm.getCurrentAudioDeviceType();
+            const auto previousSetup = dm.getAudioDeviceSetup();
+            dm.setCurrentAudioDeviceType (t->getTypeName(), true);
+            for (auto& n : candidates)
+            {
+                auto setup = dm.getAudioDeviceSetup();
+                setup.outputDeviceName = n;
+                setup.inputDeviceName = n;
+                setup.inputChannels.clear();
+                setup.useDefaultInputChannels = false;
+                setup.useDefaultOutputChannels = true;
+                if (dm.setAudioDeviceSetup (setup, true).isEmpty())
+                    if (auto* d = dm.getCurrentAudioDevice())
+                        if (d->isOpen() && d->getName() == n)
+                        {
+                            holder.saveAudioDeviceState();
+                            return n;
+                        }
+            }
+            // ninguno abrio: se vuelve a lo que habia (la salida de Windows)
+            dm.setCurrentAudioDeviceType (previousType, true);
+            dm.setAudioDeviceSetup (previousSetup, true);
         }
         return {};
     }
@@ -155,11 +172,13 @@ private:
         dm.setAudioDeviceSetup (setup, true);
     }
 
+    static juce::String decimal (const juce::String& v) { return isEnglish() ? v : v.replace (".", ","); }
+
     static juce::String niceType (const juce::String& t)
     {
-        if (t == "ASIO") return "ASIO (recomendado)";
-        if (t.containsIgnoreCase ("Exclusive")) return "Windows Audio (modo exclusivo)";
-        if (t.containsIgnoreCase ("Low Latency")) return "Windows Audio (baja latencia)";
+        if (t == "ASIO") return ub::tr ("ASIO (recomendado)");
+        if (t.containsIgnoreCase ("Exclusive")) return ub::tr ("Windows Audio (modo exclusivo)");
+        if (t.containsIgnoreCase ("Low Latency")) return ub::tr ("Windows Audio (baja latencia)");
         return t;
     }
     static juce::String pairName (const juce::String& a, const juce::String& b)
@@ -173,11 +192,11 @@ private:
     static juce::String rateName (double r)
     {
         const double k = r / 1000.0;
-        return (std::abs (k - std::round (k)) < 0.01 ? juce::String ((int) std::round (k)) : juce::String (k, 1).replace (".", ",")) + " kHz";
+        return (std::abs (k - std::round (k)) < 0.01 ? juce::String ((int) std::round (k)) : decimal (juce::String (k, 1))) + " kHz";
     }
     static juce::String bufferName (int b, double sr)
     {
-        return juce::String (b) + juce::String (juce::CharPointer_UTF8 (" muestras \xc2\xb7 ")) + juce::String (1000.0 * b / sr, 1).replace (".", ",") + " ms";
+        return juce::String (b) + ub::tr (" muestras \xc2\xb7 ") + decimal (juce::String (1000.0 * b / sr, 1)) + " ms";
     }
 
     juce::StandalonePluginHolder& holder;
@@ -194,9 +213,8 @@ public:
             if (auto* ed = p->createEditorIfNeeded())
                 setContentOwned (ed, true);
         setResizable (true, false);
-        // Al cambiar el tamano se escala TODO el programa (misma proporcion 1300 x 900): sin bordes negros
-        setResizeLimits (780, 540, 10000, 10000);
-        if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) MainView::kW / (double) MainView::kH);
+        // 1.0.3: tamano libre. Maximizada llena toda la pantalla; tambien se puede achicar y dejar "cuadradita".
+        setResizeLimits (640, 440, 10000, 10000);
         centreWithSize (1300, 900);
         if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             if (d->userArea.getHeight() < 960) centreWithSize (1100, 762);
@@ -246,6 +264,15 @@ public:
 
     void initialise (const juce::String&) override
     {
+        // 1.0.3: idioma. Si nunca se eligio, el del sistema (espanol o ingles); se cambia en Ajustes y se guarda.
+        if (auto* us = props.getUserSettings())
+        {
+            currentLang() = langFromCode (us->getValue ("language"));
+            onLanguageChanged() = [this] (Lang l)
+            {
+                if (auto* u = props.getUserSettings()) { u->setValue ("language", langCode (l)); u->saveIfNeeded(); }
+            };
+        }
         auto holder = std::make_unique<juce::StandalonePluginHolder> (props.getUserSettings(), false, juce::String{}, nullptr,
                                                                      juce::Array<juce::StandalonePluginHolder::PluginInOuts>{}, false);
         window = std::make_unique<MainWindow> ("Unity Blind Pro", std::move (holder));

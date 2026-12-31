@@ -4,6 +4,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "BinaryData.h"
+#include "Lang.h"
 
 namespace ub::theme
 {
@@ -65,9 +66,10 @@ private:
 };
 
 /** Texto con espaciado entre letras (etiquetas del diseno). */
-inline void spaced (juce::Graphics& g, const juce::String& s, juce::Rectangle<float> area, const juce::Font& font,
+inline void spaced (juce::Graphics& g, const juce::String& sIn, juce::Rectangle<float> area, const juce::Font& font,
                     float tracking, juce::Colour c, juce::Justification just = juce::Justification::centredLeft)
 {
+    const juce::String s = ub::tr (sIn);   // idioma (1.0.3)
     juce::GlyphArrangement ga;
     ga.addLineOfText (font, s, 0.0f, 0.0f);
     for (int i = 0; i < ga.getNumGlyphs(); ++i) ga.getGlyph (i).moveBy (tracking * (float) i, 0.0f);
@@ -87,9 +89,10 @@ inline void label (juce::Graphics& g, const juce::String& s, juce::Rectangle<flo
     spaced (g, s, r, Fonts::get().ui (11.0f, true), 2.0f, c, j);
 }
 
-inline void txt (juce::Graphics& g, const juce::String& s, juce::Rectangle<float> r, float size, juce::Colour c,
+inline void txt (juce::Graphics& g, const juce::String& sIn, juce::Rectangle<float> r, float size, juce::Colour c,
                  juce::Justification j = juce::Justification::centredLeft, bool strong = false)
 {
+    const juce::String s = ub::tr (sIn);   // idioma (1.0.3)
     g.setColour (c);
     g.setFont (Fonts::get().ui (size, strong));
     // texto que no cabe en una linea y caja alta: varias lineas
@@ -258,7 +261,7 @@ inline void footer (juce::Graphics& g, juce::Rectangle<float> r, const juce::Str
     // centro
     {
         const auto tf = Fonts::get().ui (11.0f, true);
-        const juce::String parts[] = { "NIVEL IGUALADO", juce::String (juce::CharPointer_UTF8 ("SIN COMPRESI\xc3\x93N")), juce::String (juce::CharPointer_UTF8 ("SIN LIMITACI\xc3\x93N")) };
+        const juce::String parts[] = { ub::tr ("NIVEL IGUALADO"), ub::tr ("SIN COMPRESI\xc3\x93N"), ub::tr ("SIN LIMITACI\xc3\x93N") };
         juce::GlyphArrangement pg[3]; float pw[3], total = 0; const float sep = 26;
         for (int k = 0; k < 3; ++k) { pg[k] = glyphs (parts[k], tf, 2.4f); pw[k] = pg[k].getBoundingBox (0, -1, true).getWidth(); total += pw[k]; }
         total += 2 * sep;

@@ -21,9 +21,6 @@ public:
     void paintOverChildren (juce::Graphics&) override;
 
 private:
-    float viewScale() const;
-    juce::AffineTransform viewTransform() const;
-
     UnityBlindProcessor& proc;
     ub::MainView view;
     bool dragging = false;
