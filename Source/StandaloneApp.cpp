@@ -280,9 +280,13 @@ public:
         }
        #if JUCE_MAC
         // En Mac el programa abre la salida sin entradas (solo reproduce): asi macOS no pide permiso de microfono
-        const juce::Array<juce::StandalonePluginHolder::PluginInOuts> io { { 0, 2 } };
+        juce::Array<juce::StandalonePluginHolder::PluginInOuts> io;
+        juce::StandalonePluginHolder::PluginInOuts soloSalida;
+        soloSalida.numIns = 0;
+        soloSalida.numOuts = 2;
+        io.add (soloSalida);
        #else
-        const juce::Array<juce::StandalonePluginHolder::PluginInOuts> io;
+        juce::Array<juce::StandalonePluginHolder::PluginInOuts> io;
        #endif
         auto holder = std::make_unique<juce::StandalonePluginHolder> (props.getUserSettings(), false, juce::String{}, nullptr, io, false);
         window = std::make_unique<MainWindow> ("Unity Blind Pro", std::move (holder));
