@@ -127,6 +127,9 @@ VENV="$WORK/venv-dmg"
 if python3 -m venv "$VENV" >/dev/null 2>&1 \
    && "$VENV/bin/python" -m pip install -q --disable-pip-version-check "dmgbuild==1.6.2" "ds_store==1.3.1" "mac_alias==2.2.2"; then
   echo "dmgbuild listo (sin Finder, sin permisos de automatización)."
+  # Fondo oscuro declarado (además de la imagen): así Finder escribe los nombres de los iconos en blanco y no en gris oscuro
+  CORE=$("$VENV/bin/python" -c "import dmgbuild.core as c; print(c.__file__)")
+  sed -i '' -e 's/"backgroundColorRed": 1.0/"backgroundColorRed": 0.04/' -e 's/"backgroundColorGreen": 1.0/"backgroundColorGreen": 0.06/' -e 's/"backgroundColorBlue": 1.0/"backgroundColorBlue": 0.08/' "$CORE" || true
   if "$VENV/bin/dmgbuild" -s packaging/mac/dmg_settings.py \
         -D app="$PWD/$APP" -D fondo="$STAGE/.background/fondo.tiff" \
         "$VOL" "$DIST/$DMG_NAME"; then

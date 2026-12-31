@@ -16,9 +16,9 @@ files = [application]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [appname]
 
-# Ventana del instalador: misma medida que el fondo (660 × 400), sin barras
+# Ventana del instalador: el fondo mide 660 × 400; la ventana suma la barra de título (~32) para que no se corte abajo
 background = defines["fondo"]          # .tiff con @1x y @2x (nítido en Retina)
-window_rect = ((200, 120), (660, 400))
+window_rect = ((200, 120), (660, 432))
 show_status_bar = False
 show_tab_view = False
 show_toolbar = False
