@@ -76,7 +76,9 @@ target_compile_definitions(UnityBlindPro
         JUCE_USE_FLAC=1
         JUCE_USE_OGGVORBIS=1
         JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_DISPLAY_SPLASH_SCREEN=0)
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        # ASIO (SDK incluido en JUCE): necesario para tu Apollo y otras interfaces profesionales en Windows
+        JUCE_ASIO=1)
 
 target_link_libraries(UnityBlindPro
     PRIVATE

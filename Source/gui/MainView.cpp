@@ -5,6 +5,7 @@
 namespace ub
 {
 std::function<void()> showAudioSettings;
+AudioBridge* audioBridge = nullptr;
 using namespace theme;
 using R = juce::Rectangle<float>;
 
@@ -36,6 +37,15 @@ void MainView::timerCallback()
     auto errs = proc.takeErrors();
     if (! errs.isEmpty()) showMessage (errs.joinIntoString (" · "));
     spin += 0.08f;
+    if (! firstRunChecked && audioBridge != nullptr)
+    {
+        firstRunChecked = true;
+        if (audioBridge->isFirstRun())
+        {
+            detected = audioBridge->autoDetect();
+            page = Page::welcome;
+        }
+    }
     repaint();
 }
 
@@ -70,6 +80,8 @@ void MainView::mouseUp (const juce::MouseEvent& e)
 
 void MainView::mouseMove (const juce::MouseEvent& e)
 {
+    mousePt = e.position;
+    if (dropdown.open) repaint();
     bool over = false;
     for (auto& h : hits) if (h.r.contains (e.position)) { over = true; break; }
     setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -85,6 +97,15 @@ void MainView::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDe
 bool MainView::keyPressed (const juce::KeyPress& k)
 {
     const auto c = k.getTextCharacter();
+    if (dropdown.open && k.getKeyCode() == juce::KeyPress::escapeKey) { dropdown.open = false; repaint(); return true; }
+    if (tourStep >= 0)
+    {
+        if (k.getKeyCode() == juce::KeyPress::escapeKey) { tourStep = -1; }
+        else if (k.getKeyCode() == juce::KeyPress::rightKey || k.getKeyCode() == juce::KeyPress::returnKey) { ++tourStep; }
+        else if (k.getKeyCode() == juce::KeyPress::leftKey) { tourStep = juce::jmax (0, tourStep - 1); }
+        repaint();
+        return true;
+    }
     if (page == Page::abx && s.abx.active)
     {
         if (c == '1') { s.abxListen (0); return true; }
@@ -252,7 +273,9 @@ void MainView::paint (juce::Graphics& g)
         case Page::abx:      paintAbx (g); break;
         case Page::settings: paintSettings (g); break;
         case Page::results:  paintResults (g); break;
+        case Page::welcome:  paintWelcome (g); break;
     }
+    if (tourStep >= 0 && page == Page::files) paintTour (g);
     if (message.isNotEmpty() && juce::Time::getMillisecondCounter() < messageUntil)
     {
         R m (350, 838, 600, 40);
@@ -260,6 +283,7 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (selEdge); g.drawRoundedRectangle (m, 20, 1);
         txt (g, message, m.reduced (16, 0), 13, text, juce::Justification::centred);
     }
+    if (dropdown.open) paintDropdown (g);
 }
 
 void MainView::paintFooter (juce::Graphics& g)
@@ -322,17 +346,13 @@ void MainView::paintHeader (juce::Graphics& g, bool)
     }
     hit (mode, [this, mode, standalone]
     {
-        juce::PopupMenu m;
-        m.addItem (1, "Archivos", true, page == Page::files);
-        m.addItem (3, "Prueba ABX", true, page == Page::abx);
-        if (! standalone) m.addItem (2, "En vivo (dentro del DAW)", true, page == Page::live);
-        const auto screen = localAreaToGlobal (mode.withHeight (mode.getHeight() + 4).toNearestInt());
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screen).withMinimumWidth (screen.getWidth())
-                             .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards),
-                         [this] (int r)
-                         {
-                             if (r == 1) setPage (Page::files); else if (r == 2) setPage (Page::live); else if (r == 3) setPage (Page::abx);
-                         });
+        juce::StringArray items { "Archivos", "Prueba ABX" };
+        if (! standalone) items.add ("En vivo (dentro del DAW)");
+        const int sel = page == Page::abx ? 1 : page == Page::live ? 2 : 0;
+        openDropdown (mode, items, sel, {}, [this] (int r)
+        {
+            if (r == 0) setPage (Page::files); else if (r == 1) setPage (Page::abx); else if (r == 2) setPage (Page::live);
+        });
     });
 
     logo (g, { (float) kW * 0.5f, 22 }, 30);
@@ -948,18 +968,20 @@ void MainView::paintAbx (juce::Graphics& g)
             hit (chip, [this, k, o, chip]
             {
                 if (o.size() < 2) return;
-                juce::PopupMenu m;
                 const int other = k == 0 ? s.abx.b : s.abx.a, mine = k == 0 ? s.abx.a : s.abx.b;
+                juce::StringArray items; std::vector<int> map; int sel = -1;
                 for (size_t p = 0; p < o.size(); ++p)
                     if (o[p] != other)
-                        m.addItem ((int) p + 1, juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + Session::letterFor ((int) p), true, o[p] == mine);
-                m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (chip.toNearestInt())).withMinimumWidth (120),
-                                 [this, k, o] (int r)
-                                 {
-                                     if (r <= 0) return;
-                                     const int pick = o[(size_t) (r - 1)];
-                                     s.startAbx (k == 0 ? pick : s.abx.a, k == 0 ? s.abx.b : pick, s.abx.trials);
-                                 });
+                    {
+                        if (o[p] == mine) sel = items.size();
+                        items.add (juce::String (juce::CharPointer_UTF8 ("Versi\xc3\xb3n ")) + Session::letterFor ((int) p));
+                        map.push_back (o[p]);
+                    }
+                openDropdown (chip, items, sel, {}, [this, k, map] (int r)
+                {
+                    const int pick = map[(size_t) r];
+                    s.startAbx (k == 0 ? pick : s.abx.a, k == 0 ? s.abx.b : pick, s.abx.trials);
+                });
             });
             if (k == 0) txt (g, "vs", R (chip.getRight(), row.getY(), 18, 40), 12, dim, juce::Justification::centred);
         }
@@ -1124,9 +1146,10 @@ void MainView::paintSettings (juce::Graphics& g)
     };
     auto head = [&] (R r, const juce::String& t, juce::Colour c) { card (g, r); dot (g, { r.getX() + 24, r.getY() + 26 }, c, 4); label (g, t, R (r.getX() + 38, r.getY() + 18, 250, 16), text); return r.reduced (20, 0).withTrimmedTop (52); };
 
+    paintAudioCard (g, R (28, 88, 1244, 148), false);
     const float cw = (1244 - 32) / 3.0f;
     {   // sonoridad
-        auto in = head (R (28, 92, cw, 360), "SONORIDAD", cyan);
+        auto in = head (R (28, 252, cw, 282), "SONORIDAD", cyan);
         txt (g, "Medir en", in.removeFromTop (18), 12, dim);
         segment (in.removeFromTop (32), { "RMS", "LUFS" }, (int) s.meter, cyan, [this] (int k) { s.meter = (MeterMode) k; if (s.isMatched()) s.match(); });
         in.removeFromTop (12);
@@ -1140,7 +1163,7 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, "Ganancia fija: sin compresor ni limitador.", in.removeFromTop (30), 11, faint);
     }
     {   // reproduccion
-        auto in = head (R (28 + cw + 16, 92, cw, 360), juce::String (juce::CharPointer_UTF8 ("REPRODUCCI\xc3\x93N")), blue);
+        auto in = head (R (28 + cw + 16, 252, cw, 282), juce::String (juce::CharPointer_UTF8 ("REPRODUCCI\xc3\x93N")), blue);
         auto rr = in.removeFromTop (20);
         txt (g, "Crossfade al cambiar", rr, 12, dim);
         txt (g, juce::String ((int) s.crossfadeMs.load()) + " ms", rr, 12, text, juce::Justification::centredRight);
@@ -1161,7 +1184,7 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, U ("La conversi\xc3\xb3n solo se usa si un archivo viene en otra frecuencia que la sesi\xc3\xb3n."), in.removeFromTop (34), 11, faint);
     }
     {   // modo ciego
-        auto in = head (R (28 + 2 * (cw + 16), 92, cw, 360), "MODO CIEGO", juce::Colour (0xffa98be8));
+        auto in = head (R (28 + 2 * (cw + 16), 252, cw, 282), "MODO CIEGO", juce::Colour (0xffa98be8));
         const juce::Colour pur (0xffa98be8);
         toggle (in.removeFromTop (40), "Ocultar niveles", "RMS original y ajuste hasta revelar", s.hideLevels, pur, [this] { s.hideLevels = ! s.hideLevels; });
         in.removeFromTop (8);
@@ -1180,7 +1203,7 @@ void MainView::paintSettings (juce::Graphics& g)
         hit (hb, [this] { s.revealed = false; s.shuffle(); });
     }
     {   // pruebas
-        auto in = head (R (28, 470, cw, 300), "PRUEBAS", orange);
+        auto in = head (R (28, 550, cw, 262), "PRUEBAS", orange);
         txt (g, "Intentos ABX", in.removeFromTop (18), 12, dim);
         segment (in.removeFromTop (32), { "8", "16", "25" }, s.abxTrialsSetting == 8 ? 0 : s.abxTrialsSetting == 25 ? 2 : 1, orange,
                  [this] (int k) { s.abxTrialsSetting = k == 0 ? 8 : k == 2 ? 25 : 16; });
@@ -1190,7 +1213,7 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, "La prueba ABX muestra el marcador solo al terminar, para que no te influya.", in.removeFromTop (34), 11, faint);
     }
     {   // monitoreo
-        auto in = head (R (28 + cw + 16, 470, cw, 300), "MONITOREO", juce::Colour (0xff7fbf6a));
+        auto in = head (R (28 + cw + 16, 550, cw, 262), "MONITOREO", juce::Colour (0xff7fbf6a));
         const juce::Colour gr (0xff7fbf6a);
         segment (in.removeFromTop (34), { juce::String (juce::CharPointer_UTF8 ("Est\xc3\xa9reo")), "Mono", "Side", "L", "R" }, s.monitor.load(), gr, [this] (int k) { s.monitor = k; });
         in.removeFromTop (14);
@@ -1200,7 +1223,7 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, "Solo afecta a lo que escuchas, no a las mediciones.", in.removeFromTop (30), 11, faint);
     }
     {   // salida
-        auto in = head (R (28 + 2 * (cw + 16), 470, cw, 300), "SALIDA", juce::Colour (0xffe8c25a));
+        auto in = head (R (28 + 2 * (cw + 16), 550, cw, 262), "SALIDA", juce::Colour (0xffe8c25a));
         auto rr = in.removeFromTop (40);
         txt (g, "Exportar WAV igualados", R (rr.getX(), rr.getY(), rr.getWidth(), 20), 13, text);
         txt (g, "32 bits flotante, misma ganancia fija", R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
@@ -1212,14 +1235,14 @@ void MainView::paintSettings (juce::Graphics& g)
         txt (g, "CSV (Excel, Numbers, Google Sheets)", R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
         R cb (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, cb, "Guardar", 12, text);
         hit (cb, [this] { exportCsv(); });
-        if (showAudioSettings != nullptr)
+        if (audioBridge != nullptr)
         {
             in.removeFromTop (8);
             rr = in.removeFromTop (40);
-            txt (g, "Interfaz de audio", R (rr.getX(), rr.getY(), rr.getWidth(), 20), 13, text);
-            txt (g, "Salida, frecuencia y buffer (tu Apollo)", R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
-            R ab (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, ab, "Configurar", 12, cyan);
-            hit (ab, [] { if (showAudioSettings) showAudioSettings(); });
+            txt (g, "Tutorial", R (rr.getX(), rr.getY(), rr.getWidth(), 20), 13, text);
+            txt (g, U ("Recorrido por todos los botones"), R (rr.getX(), rr.getY() + 18, rr.getWidth(), 16), 11, faint);
+            R tb (rr.getRight() - 90, rr.getCentreY() - 14, 90, 28); ghost (g, tb, "Ver", 12, cyan);
+            hit (tb, [this] { startTour (0); });
         }
         in.removeFromTop (8);
         rr = in.removeFromTop (40);
@@ -1346,5 +1369,309 @@ void MainView::paintResults (juce::Graphics& g)
         setPage (Page::files);
     });
     paintFooter (g);
+}
+
+// ============================================================================ lista desplegable propia
+void MainView::openDropdown (R anchor, const juce::StringArray& items, int selected, const juce::String& title, std::function<void (int)> pick)
+{
+    if (items.isEmpty()) return;
+    dropdown.open = true;
+    dropdown.anchor = anchor;
+    dropdown.items = items;
+    dropdown.selected = selected;
+    dropdown.title = title;
+    dropdown.pick = std::move (pick);
+    repaint();
+}
+
+void MainView::paintDropdown (juce::Graphics& g)
+{
+    // todo lo de atras queda bloqueado: un clic fuera cierra la lista
+    hit (R (0, 0, (float) kW, (float) kH), [this] { dropdown.open = false; });
+    auto& d = dropdown;
+    const float rowH = 36, pad = 6;
+    float w = juce::jmax (d.anchor.getWidth(), 230.0f);
+    {
+        const juce::Font f = Fonts::get().ui (13);
+        for (auto& it : d.items) w = juce::jmax (w, juce::GlyphArrangement::getStringWidth (f, it) + 60.0f);
+    }
+    const float titleH = d.title.isNotEmpty() ? 30.0f : 0.0f;
+    const float h = titleH + pad * 2 + rowH * (float) d.items.size();
+    float x = juce::jlimit (8.0f, (float) kW - w - 8, d.anchor.getX());
+    float y = d.anchor.getBottom() + 6;
+    if (y + h > (float) kH - 8) y = juce::jmax (8.0f, d.anchor.getY() - 6 - h);
+    R box (x, y, w, h);
+    {
+        juce::Path pth; pth.addRoundedRectangle (box, 14);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.75f), 28, { 0, 12 }).drawForPath (g, pth);
+        juce::DropShadow (cyan.withAlpha (0.10f), 18, { 0, 0 }).drawForPath (g, pth);
+    }
+    card (g, box, 14, selEdge);
+    auto in = box.reduced (pad);
+    if (titleH > 0)
+    {
+        label (g, d.title, in.removeFromTop (titleH).withTrimmedLeft (10), muted);
+    }
+    for (int i = 0; i < d.items.size(); ++i)
+    {
+        R row = in.removeFromTop (rowH);
+        const bool sel = i == d.selected, over = row.contains (mousePt);
+        if (sel || over)
+        {
+            g.setColour (sel ? selFill : juce::Colour (0xff142029)); g.fillRoundedRectangle (row, 9);
+            if (sel) { g.setColour (selEdge); g.drawRoundedRectangle (row.reduced (0.5f), 9, 1); }
+        }
+        g.setColour (sel ? bright : soft); g.setFont (Fonts::get().ui (13));
+        g.drawText (d.items[i], row.withTrimmedLeft (14).withTrimmedRight (34), juce::Justification::centredLeft, true);
+        if (sel) check (g, { row.getRight() - 18, row.getCentreY() }, 4.5f, cyan);
+        hit (row, [this, i] { auto f = dropdown.pick; dropdown.open = false; if (f) f (i); });
+    }
+}
+
+void MainView::openDemoDropdown (int field)
+{
+    if (field < 0)
+    {
+        openDropdown (R (28, 26, 178, 36), { "Archivos", "Prueba ABX" }, 0, {}, nullptr);
+        return;
+    }
+    page = Page::settings;
+    if (audioBridge == nullptr) return;
+    const auto st = audioBridge->get();
+    const float w = (1244 - 40 - 4 * 14) / 5.0f;
+    openDropdown (R (48 + field * (w + 14), 88 + 74, w, 40), st.fields[field].items, st.fields[field].selected, {}, nullptr);
+}
+
+// ============================================================================ interfaz de audio
+void MainView::selectBox (juce::Graphics& g, R box, const juce::String& lab, const AudioChoice& c, int field, bool large)
+{
+    R labR = large ? box.removeFromLeft (170) : box.removeFromTop (20);
+    if (! large) box.removeFromTop (4);
+    label (g, lab, large ? labR.withTrimmedTop (0) : labR, muted);
+    key3d (g, box, 10);
+    const bool any = c.items.size() > 0;
+    const juce::String v = any && juce::isPositiveAndBelow (c.selected, c.items.size()) ? c.items[c.selected] : (any ? U ("Elegir\xe2\x80\xa6") : U ("\xe2\x80\x94"));
+    g.setColour (any ? text : faint); g.setFont (Fonts::get().ui (13));
+    g.drawText (v, box.withTrimmedLeft (14).withTrimmedRight (30), juce::Justification::centredLeft, true);
+    {
+        juce::Path pth; const float cx = box.getRight() - 16, cy = box.getCentreY();
+        pth.startNewSubPath (cx - 4, cy - 2); pth.lineTo (cx, cy + 2); pth.lineTo (cx + 4, cy - 2);
+        g.setColour (any ? cyan : faint); g.strokePath (pth, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    if (any)
+        hit (box, [this, box, c, field, lab]
+        {
+            openDropdown (box, c.items, c.selected, {}, [field] (int i) { if (audioBridge != nullptr) audioBridge->choose (field, i); });
+        });
+}
+
+void MainView::paintAudioCard (juce::Graphics& g, R r, bool large)
+{
+    card (g, r);
+    auto in = r.reduced (20, 16);
+    auto top = in.removeFromTop (22);
+    dot (g, { top.getX() + 4, top.getCentreY() }, cyan, 4);
+    label (g, "INTERFAZ DE AUDIO", top.withTrimmedLeft (18), text);
+    if (audioBridge == nullptr)
+    {
+        txt (g, U ("Dentro del DAW, la salida de audio la maneja tu DAW."), in.withTrimmedTop (12), 13, muted);
+        return;
+    }
+    const auto st = audioBridge->get();
+    {   // estado a la derecha
+        const juce::String status = st.connected ? st.deviceName + U ("  \xc2\xb7  ") + st.summary : U ("Sin interfaz: elige un driver y un dispositivo");
+        g.setFont (Fonts::get().ui (12));
+        const float sw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), status);
+        R sr (top.getRight() - sw - 20, top.getY(), sw + 20, top.getHeight());
+        dot (g, { sr.getX() + 4, sr.getCentreY() }, st.connected ? green : juce::Colour (0xffff5a5f), 3.5f);
+        txt (g, status, sr.withTrimmedLeft (16), 12, st.connected ? soft : juce::Colour (0xffff8a8e));
+    }
+    in.removeFromTop (large ? 18 : 12);
+    const char* labs[] = { "DRIVER", "DISPOSITIVO", "SALIDA", "FRECUENCIA", "BUFFER (LATENCIA)" };
+    if (large)
+    {
+        for (int f = 0; f < AudioState::numFields; ++f)
+        {
+            selectBox (g, in.removeFromTop (42), labs[f], st.fields[f], f, true);
+            in.removeFromTop (10);
+        }
+        in.removeFromTop (6);
+    }
+    else
+    {
+        auto row = in.removeFromTop (64);
+        const float w = (row.getWidth() - 4 * 14) / 5.0f;
+        for (int f = 0; f < AudioState::numFields; ++f)
+            selectBox (g, R (row.getX() + f * (w + 14), row.getY(), w, 64), labs[f], st.fields[f], f, false);
+        in.removeFromTop (10);
+    }
+    auto bar = in.removeFromTop (30);
+    R test (bar.getX(), bar.getY(), 150, 30);
+    key3d (g, test, 15);
+    playIcon (g, R (test.getX() + 12, test.getY() + 7, 16, 16), cyan, false);
+    txt (g, "Probar sonido", test.withTrimmedLeft (36), 12, text);
+    hit (test, [] { if (audioBridge != nullptr) audioBridge->testTone(); });
+    float hx = test.getRight() + 12;
+    if (st.hasPanel)
+    {
+        R pan (hx, bar.getY(), 150, 30);
+        ghost (g, pan, "Panel del driver", 12, soft);
+        hit (pan, [] { if (audioBridge != nullptr) audioBridge->openPanel(); });
+        hx = pan.getRight() + 12;
+    }
+    txt (g, U ("Para tu Apollo elige ASIO. La entrada no se usa: Unity Blind Pro solo reproduce."), R (hx + 6, bar.getY(), bar.getRight() - hx - 6, 30), 11, faint);
+}
+
+// ============================================================================ asistente inicial
+void MainView::finishSetup (bool withTour)
+{
+    if (audioBridge != nullptr) audioBridge->markSetupDone();
+    setPage (Page::files);
+    tourStep = withTour ? 0 : -1;
+}
+
+void MainView::paintWelcome (juce::Graphics& g)
+{
+    logo (g, { (float) kW * 0.5f, 34 }, 34);
+    g.setColour (text); g.setFont (Fonts::get().brandLight (30));
+    g.drawText ("BIENVENIDO", R (0, 92, (float) kW, 36), juce::Justification::centred);
+    txt (g, U ("Antes de empezar, elige con qu\xc3\xa9 interfaz de audio vas a escuchar."), R (0, 130, (float) kW, 20), 14, muted, juce::Justification::centred);
+
+    {   // pasos
+        const float cx = (float) kW * 0.5f, y = 176;
+        auto stepDot = [&] (float x, int n, const juce::String& t, bool on)
+        {
+            R c (x - 14, y - 14, 28, 28);
+            if (on) glossyCircle (g, c, true); else { well3d (g, c, 14); }
+            txt (g, juce::String (n), c, 12, on ? juce::Colour (0xff06121a) : muted, juce::Justification::centred, true);
+            txt (g, t, R (x + 22, y - 10, 220, 20), 13, on ? text : faint);
+        };
+        stepDot (cx - 250, 1, "Interfaz de audio", true);
+        g.setColour (line); g.fillRect (cx - 50, y, 70.0f, 1.0f);
+        stepDot (cx + 60, 2, "Recorrido por los botones", false);
+    }
+    R area (300, 212, 700, 0);
+    if (detected.isNotEmpty())
+    {
+        R banner (300, 212, 700, 46);
+        g.setColour (juce::Colour (0xff0f2420)); g.fillRoundedRectangle (banner, 12);
+        g.setColour (selEdge); g.drawRoundedRectangle (banner.reduced (0.5f), 12, 1);
+        check (g, { banner.getX() + 24, banner.getCentreY() }, 5, green);
+        txt (g, U ("Detectamos ") + detected + U (" (ASIO) y ya qued\xc3\xb3 seleccionada. Puedes cambiarlo si quieres."), banner.withTrimmedLeft (44).withTrimmedRight (14), 13, soft);
+        area.setY (270);
+    }
+    paintAudioCard (g, R (300, area.getY(), 700, 390), true);
+
+    const float by = area.getY() + 390 + 24;
+    R skip (300, by, 170, 46), go (1000 - 250, by, 250, 46);
+    ghost (g, skip, "Omitir tutorial", 13, muted);
+    hit (skip, [this] { finishSetup (false); });
+    primary (g, go, U ("Continuar al tutorial  \xe2\x86\x92"));
+    hit (go, [this] { finishSetup (true); });
+    txt (g, U ("Esto se puede cambiar siempre en Ajustes."), R (470, by, 280, 46), 11, faint, juce::Justification::centred);
+    paintFooter (g);
+}
+
+// ============================================================================ recorrido por los botones
+void MainView::paintTour (juce::Graphics& g)
+{
+    struct Step { R target; const char* title; const char* body; };
+    const float dockW = 640;
+    const R mix ((float) kW - 28 - 92 - 8 - 104, 26, 104, 36), sett ((float) kW - 28 - 92, 26, 92, 36);
+    const Step steps[] = {
+        { R (28, 26, 178, 36), "Modo",
+          "Cambia entre Archivos (comparar tus versiones a ciegas) y Prueba ABX (comprobar si de verdad distingues dos versiones)." },
+        { mix, "Mezclar",
+          "Cambia las letras de lugar al azar. As\xc3\xad no sabes qu\xc3\xa9 versi\xc3\xb3n es cada letra." },
+        { sett, "Ajustes",
+          "Tu interfaz de audio, la medici\xc3\xb3n (RMS Samply, AES17 o LUFS), el crossfade, el monitoreo, exportar y este tutorial." },
+        { R (28, 84, 280, 330), "Igualar volumen",
+          "Baja todas las versiones al nivel de la m\xc3\xa1s baja con una ganancia fija. Sin compresor ni limitador: la din\xc3\xa1mica se conserva." },
+        { R (326, 84, 648, 330), "Escenario",
+          "Muestra la versi\xc3\xb3n que suena. Toca una letra o usa las teclas 1 a 9; las flechas pasan a la siguiente y Espacio reproduce o pausa." },
+        { R (992, 84, 280, 330), "Tu elecci\xc3\xb3n",
+          "Pon estrellas y marca tu favorita mientras escuchas. Todo se guarda para el resultado final." },
+        { R (28, 428, 1244, 94), "Fragmento",
+          "Escucha la canci\xc3\xb3n completa, 1:00, 1:30, 2:00 o Personalizado: arrastra sobre la onda o mueve las l\xc3\xadneas de inicio y fin." },
+        { R (28, 536, 1244, 268), "Tabla de versiones",
+          "RMS original, ajuste, RMS final, din\xc3\xa1mica y nota de cada versi\xc3\xb3n. \"Ver nombres\" muestra los nombres reales, \"Ocultar niveles\" tapa los n\xc3\xbameros y \"+\" a\xc3\xb1""ade archivos." },
+        { R (((float) kW - dockW) * 0.5f, 812, dockW, 52), "Barra de escucha",
+          "Reproducir o pausar, cambiar en la misma posici\xc3\xb3n, ir a la Prueba ABX y, al final, Revelar nombres para ver el resultado." },
+        { R(), "\xc2\xa1Listo!",
+          "Arrastra tus archivos a la ventana para empezar. Puedes repetir este recorrido cuando quieras desde Ajustes." },
+    };
+    const int n = (int) (sizeof (steps) / sizeof (steps[0]));
+    if (tourStep >= n) { tourStep = -1; return; }
+    const auto& st = steps[tourStep];
+    const bool spot = ! st.target.isEmpty();
+    const R t = st.target.expanded (8);
+
+    // oscurece todo menos el elemento
+    juce::Path dimP; dimP.addRectangle (0, 0, (float) kW, (float) kH);
+    if (spot) { dimP.setUsingNonZeroWinding (false); dimP.addRoundedRectangle (t, 16); }
+    g.setColour (juce::Colours::black.withAlpha (0.72f)); g.fillPath (dimP);
+    if (spot)
+    {
+        juce::Path ring; ring.addRoundedRectangle (t, 16);
+        {   // brillo solo por fuera: el elemento se ve con sus colores reales
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (dimP);
+            juce::DropShadow (cyan.withAlpha (0.55f), 22, {}).drawForPath (g, ring);
+        }
+        g.setColour (cyan); g.strokePath (ring, juce::PathStrokeType (2.0f));
+    }
+    hit (R (0, 0, (float) kW, (float) kH), [] {});   // bloquea lo de atras
+
+    // burbuja
+    const float bw = 400, bh = 172;
+    float bx, by;
+    if (! spot) { bx = ((float) kW - bw) * 0.5f; by = ((float) kH - bh) * 0.5f; }
+    else
+    {
+        bx = juce::jlimit (20.0f, (float) kW - bw - 20, t.getCentreX() - bw * 0.5f);
+        if (t.getBottom() + 18 + bh < (float) kH - 20) by = t.getBottom() + 18;
+        else if (t.getY() - 18 - bh > 20) by = t.getY() - 18 - bh;
+        else { by = juce::jlimit (20.0f, (float) kH - bh - 20, t.getCentreY() - bh * 0.5f); bx = t.getRight() + 18 + bw < (float) kW ? t.getRight() + 18 : juce::jmax (20.0f, t.getX() - 18 - bw); }
+        if (t.getWidth() > 900 && t.getHeight() > 200) { by = t.getY() + 20; bx = t.getRight() - bw - 24; }   // la tabla: burbuja dentro
+    }
+    R b (bx, by, bw, bh);
+    {
+        juce::Path pth; pth.addRoundedRectangle (b, 16);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.8f), 30, { 0, 12 }).drawForPath (g, pth);
+    }
+    card (g, b, 16, selEdge);
+    auto in = b.reduced (22, 18);
+    auto head = in.removeFromTop (22);
+    txt (g, juce::String (tourStep + 1) + " / " + juce::String (n), head.removeFromRight (60), 12, cyan, juce::Justification::centredRight, true);
+    g.setColour (text); g.setFont (Fonts::get().ui (17, true));
+    g.drawText (U (st.title), head, juce::Justification::centredLeft);
+    in.removeFromTop (8);
+    txt (g, U (st.body), in.removeFromTop (56), 13, soft, juce::Justification::topLeft);
+    // puntos de progreso
+    {
+        auto dots = in.removeFromTop (14);
+        for (int i = 0; i < n; ++i)
+        {
+            g.setColour (i == tourStep ? cyan : line);
+            g.fillRoundedRectangle (dots.getX() + i * 14.0f, dots.getCentreY() - 2, i == tourStep ? 10.0f : 4.0f, 4, 2);
+        }
+    }
+    auto btns = in.removeFromBottom (34);
+    const bool last = tourStep == n - 1;
+    R next (btns.getRight() - 130, btns.getY(), 130, 34);
+    primary (g, next, last ? U ("Empezar") : U ("Siguiente  \xe2\x86\x92"), 13);
+    hit (next, [this] { ++tourStep; });
+    if (tourStep > 0)
+    {
+        R prev (next.getX() - 10 - 100, btns.getY(), 100, 34);
+        ghost (g, prev, "Anterior", 12, soft);
+        hit (prev, [this] { tourStep = juce::jmax (0, tourStep - 1); });
+    }
+    if (! last)
+    {
+        R sk (btns.getX(), btns.getY(), 70, 34);
+        txt (g, "Saltar", sk, 12, faint);
+        hit (sk, [this] { tourStep = -1; });
+    }
 }
 } // namespace ub

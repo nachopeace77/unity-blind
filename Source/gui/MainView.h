@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
+#include "AudioSetup.h"
 
 namespace ub
 {
@@ -15,7 +16,7 @@ class MainView : public juce::Component, private juce::Timer
 {
 public:
     static constexpr int kW = 1300, kH = 900;
-    enum class Page { files, live, abx, settings, results };
+    enum class Page { files, live, abx, settings, results, welcome };
 
     explicit MainView (UnityBlindProcessor&);
     ~MainView() override;
@@ -30,6 +31,11 @@ public:
 
     void openAddFiles();
     void setPage (Page p);
+    /** Para capturas: abre el asistente, un paso del recorrido o una lista desplegable. */
+    void startTour (int stepIndex = 0) { page = Page::files; tourStep = stepIndex; repaint(); }
+    void openDemoDropdown (int field);
+    void closeDropdown() { dropdown.open = false; tourStep = -1; }
+    void showWelcome (const juce::String& det) { detected = det; page = Page::welcome; repaint(); }
     Page getPage() const { return page; }
     void showMessage (const juce::String& m) { message = m; messageUntil = juce::Time::getMillisecondCounter() + 4000; repaint(); }
 
@@ -45,6 +51,30 @@ private:
         std::function<void()> release;
     };
     std::vector<Hit> hits;
+    juce::Point<float> mousePt;
+
+    // lista desplegable propia (con el estilo del programa, no el menu gris del sistema)
+    struct Dropdown
+    {
+        bool open = false;
+        juce::Rectangle<float> anchor;
+        juce::StringArray items;
+        int selected = -1;
+        juce::String title;
+        std::function<void (int)> pick;
+    } dropdown;
+    void openDropdown (juce::Rectangle<float> anchor, const juce::StringArray& items, int selected, const juce::String& title, std::function<void (int)> pick);
+    void paintDropdown (juce::Graphics&);
+
+    // interfaz de audio, asistente inicial y recorrido
+    void paintAudioCard (juce::Graphics&, juce::Rectangle<float>, bool large);
+    void selectBox (juce::Graphics&, juce::Rectangle<float>, const juce::String& lab, const AudioChoice&, int field, bool large);
+    void paintWelcome (juce::Graphics&);
+    void paintTour (juce::Graphics&);
+    void finishSetup (bool withTour);
+    int tourStep = -1;
+    bool firstRunChecked = false;
+    juce::String detected;
     const Hit* active = nullptr;
     void hit (juce::Rectangle<float> r, std::function<void()> f) { hits.push_back ({ r, std::move (f), nullptr }); }
     void dragHit (juce::Rectangle<float> r, std::function<void (float, float, bool)> f, std::function<void()> rel = nullptr) { hits.push_back ({ r, nullptr, std::move (f), std::move (rel) }); }

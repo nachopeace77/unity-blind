@@ -5,6 +5,31 @@
 #include "PluginProcessor.h"
 #include "gui/MainView.h"
 
+// Interfaz de audio de ejemplo (para las capturas): un Apollo Solo con driver ASIO.
+struct MockBridge : ub::AudioBridge
+{
+    ub::AudioState st;
+    MockBridge()
+    {
+        auto u = [] (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); };
+        st.fields[0] = { { "ASIO (recomendado)", "Windows Audio", "Windows Audio (modo exclusivo)", "DirectSound" }, 0 };
+        st.fields[1] = { { "Universal Audio Thunderbolt", "FL Studio ASIO", "SSL USB ASIO Driver", "ASIO4ALL v2" }, 0 };
+        st.fields[2] = { { u ("1-2 \xc2\xb7 Monitor L / R"), u ("3-4 \xc2\xb7 Headphone L / R"), u ("5-6 \xc2\xb7 Virtual 1 / 2") }, 0 };
+        st.fields[3] = { { "44,1 kHz", "48 kHz", "88,2 kHz", "96 kHz", "176,4 kHz", "192 kHz" }, 1 };
+        st.fields[4] = { { u ("64 muestras \xc2\xb7 1,3 ms"), u ("128 muestras \xc2\xb7 2,7 ms"), u ("256 muestras \xc2\xb7 5,3 ms"), u ("512 muestras \xc2\xb7 10,7 ms"), u ("1024 muestras \xc2\xb7 21,3 ms") }, 2 };
+        st.connected = true; st.hasPanel = true;
+        st.deviceName = "Universal Audio Thunderbolt";
+        st.summary = u ("48 kHz \xc2\xb7 256 muestras \xc2\xb7 5,3 ms");
+    }
+    ub::AudioState get() override { return st; }
+    void choose (int f, int i) override { st.fields[f].selected = i; }
+    void testTone() override {}
+    void openPanel() override {}
+    juce::String autoDetect() override { return "Universal Audio Thunderbolt"; }
+    bool isFirstRun() override { return false; }
+    void markSetupDone() override {}
+};
+
 static juce::File makeMaster (const juce::File& dir, const juce::String& name, double gain, int seed, double seconds)
 {
     const double fs = 48000;
@@ -57,6 +82,8 @@ int main (int argc, char** argv)
     for (int i = 0; i < 2000; ++i) s.render (buf, 0, 512);   // avanza un poco
     s.pause();
 
+    MockBridge mock;
+    ub::audioBridge = &mock;
     ub::MainView view (proc);
     auto shot = [&] (const char* name)
     {
@@ -82,6 +109,27 @@ int main (int argc, char** argv)
     shot ("4-resultados.png");
     view.setPage (ub::MainView::Page::live);
     shot ("5-en-vivo.png");
+    view.setPage (ub::MainView::Page::files);
+    view.openDemoDropdown (-1);
+    shot ("6-menu-modo.png");
+    view.closeDropdown();
+    view.showWelcome ("Universal Audio Thunderbolt");
+    shot ("7-bienvenida.png");
+    view.openDemoDropdown (0);
+    view.setPage (ub::MainView::Page::settings);
+    view.openDemoDropdown (0);
+    shot ("8-ajustes-driver.png");
+    view.closeDropdown();
+    view.openDemoDropdown (1);
+    shot ("9-ajustes-drivers-asio.png");
+    view.closeDropdown();
+    for (int k = 0; k < 10; ++k)
+    {
+        view.startTour (k);
+        shot (("tour-" + juce::String (k + 1).paddedLeft ('0', 2) + ".png").toRawUTF8());
+    }
+    view.closeDropdown();
+    ub::audioBridge = nullptr;
     tmp.deleteRecursively();
     return 0;
 }
