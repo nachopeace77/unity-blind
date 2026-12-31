@@ -221,24 +221,32 @@ def mac_background():
 # Negro grafito como el instalador de Windows. Iconos (centro): programa en (170, 196), Aplicaciones en (490, 196).
 # El texto va en espanol e ingles: el .dmg no puede cambiar de idioma solo.
 def mac_dmg_background(scale):
+    # 1.0.4: nombres en blanco encima de los iconos; debajo de los iconos negro puro, porque Finder escribe
+    # sus nombres en negro y asi no se ven. Iconos (centro): programa en (170, 212), Aplicaciones en (490, 212).
     u = scale
     W, H = int(660 * u), int(400 * u)
-    im = vgrad(W, H).convert("RGBA")
-    glow(im, W * 0.5, 40 * u, 160 * u, MINT, 18)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 255))   # negro puro (sin franja visible)
+    glow(im, W * 0.5, 40 * u, 200 * u, MINT, 22)
+    blk = Image.new("L", im.size, 0)
+    ImageDraw.Draw(blk).rectangle([0, int(264 * u), W, int(320 * u)], fill=255)
+    blk = blk.filter(ImageFilter.GaussianBlur(6 * u))
+    im = Image.composite(Image.new("RGBA", im.size, (0, 0, 0, 255)), im, blk)
     wordmark(im, W / 2, 26 * u, 24 * u)
     d = ImageDraw.Draw(im)
     text(d, (W / 2, 62 * u), "LEVEL-MATCHED BLIND TEST", font("Barlow-SemiBold.ttf", 10 * u), MINT, 0.24, "c")
+    text(d, (170 * u, 124 * u), "Unity Blind Pro", font("Barlow-SemiBold.ttf", 15 * u), (245, 247, 250), 0.02, "c")
+    text(d, (490 * u, 124 * u), "Aplicaciones \u00b7 Applications", font("Barlow-SemiBold.ttf", 15 * u), (245, 247, 250), 0.02, "c")
     # flecha entre el icono del programa y Aplicaciones
     m = Image.new("L", im.size, 0); dm = ImageDraw.Draw(m)
-    y = 196 * u
+    y = 212 * u
     dm.line([(250 * u, y), (404 * u, y)], fill=255, width=max(2, int(3 * u)))
     dm.polygon([(412 * u, y), (398 * u, y - 9 * u), (398 * u, y + 9 * u)], fill=255)
     draw_gradient_mask(im, m, 250 * u, 412 * u, [(0, BLUE), (1, MINT)])
     d = ImageDraw.Draw(im)
-    text(d, (W / 2, 292 * u), "Arrastra Unity Blind Pro a Aplicaciones", font("Barlow-SemiBold.ttf", 15 * u), TEXT, 0.02, "c")
-    text(d, (W / 2, 314 * u), "Drag Unity Blind Pro to Applications", font("Barlow-Regular.ttf", 13 * u), (150, 165, 180), 0.02, "c")
-    rule(im, W / 2, 352 * u, 40 * u)
-    text(d, (W / 2, 362 * u), "PEACE AUDIO LABS", font("Barlow-SemiBold.ttf", 11 * u), TEXT, 0.28, "c")
+    text(d, (W / 2, 326 * u), "Arrastra Unity Blind Pro a Aplicaciones", font("Barlow-SemiBold.ttf", 15 * u), TEXT, 0.02, "c")
+    text(d, (W / 2, 346 * u), "Drag Unity Blind Pro to Applications", font("Barlow-Regular.ttf", 13 * u), (150, 165, 180), 0.02, "c")
+    rule(im, W / 2, 368 * u, 40 * u)
+    text(d, (W / 2, 380 * u), "PEACE AUDIO LABS", font("Barlow-SemiBold.ttf", 11 * u), TEXT, 0.28, "c")
     return im.convert("RGB")
 
 for sc, n in ((1, 164), (1.25, 205), (1.5, 246), (1.75, 287), (2, 328)):
