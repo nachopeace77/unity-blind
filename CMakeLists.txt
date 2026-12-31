@@ -46,7 +46,10 @@ juce_add_plugin(UnityBlindPro
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Fx Analyzer
-    AU_MAIN_TYPE                kAudioUnitType_Effect)
+    AU_MAIN_TYPE                kAudioUnitType_Effect
+    # macOS: el programa no graba (solo reproduce); el texto solo aparece si macOS llegara a pedir el permiso
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT  "Unity Blind Pro no graba audio: solo reproduce tus archivos. / Unity Blind Pro does not record audio: it only plays your files.")
 
 juce_add_binary_data(UnityBlindData
     SOURCES

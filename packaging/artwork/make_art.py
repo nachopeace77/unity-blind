@@ -216,6 +216,31 @@ def mac_background():
     im.paste(card, (cx0, cy0), mask)
     return im
 
+
+# ------------------------------------------------------------------ fondo del .dmg de macOS (660 x 400 pt, @1x y @2x)
+# Negro grafito como el instalador de Windows. Iconos (centro): programa en (170, 196), Aplicaciones en (490, 196).
+# El texto va en espanol e ingles: el .dmg no puede cambiar de idioma solo.
+def mac_dmg_background(scale):
+    u = scale
+    W, H = int(660 * u), int(400 * u)
+    im = vgrad(W, H).convert("RGBA")
+    glow(im, W * 0.5, 40 * u, 160 * u, MINT, 18)
+    wordmark(im, W / 2, 26 * u, 24 * u)
+    d = ImageDraw.Draw(im)
+    text(d, (W / 2, 62 * u), "LEVEL-MATCHED BLIND TEST", font("Barlow-SemiBold.ttf", 10 * u), MINT, 0.24, "c")
+    # flecha entre el icono del programa y Aplicaciones
+    m = Image.new("L", im.size, 0); dm = ImageDraw.Draw(m)
+    y = 196 * u
+    dm.line([(250 * u, y), (404 * u, y)], fill=255, width=max(2, int(3 * u)))
+    dm.polygon([(412 * u, y), (398 * u, y - 9 * u), (398 * u, y + 9 * u)], fill=255)
+    draw_gradient_mask(im, m, 250 * u, 412 * u, [(0, BLUE), (1, MINT)])
+    d = ImageDraw.Draw(im)
+    text(d, (W / 2, 292 * u), "Arrastra Unity Blind Pro a Aplicaciones", font("Barlow-SemiBold.ttf", 15 * u), TEXT, 0.02, "c")
+    text(d, (W / 2, 314 * u), "Drag Unity Blind Pro to Applications", font("Barlow-Regular.ttf", 13 * u), (150, 165, 180), 0.02, "c")
+    rule(im, W / 2, 352 * u, 40 * u)
+    text(d, (W / 2, 362 * u), "PEACE AUDIO LABS", font("Barlow-SemiBold.ttf", 11 * u), TEXT, 0.28, "c")
+    return im.convert("RGB")
+
 for sc, n in ((1, 164), (1.25, 205), (1.5, 246), (1.75, 287), (2, 328)):
     wizard(sc).save(OUT + f"win_wizard_{n}.bmp")
 for n in (55, 69, 83, 96, 110):
@@ -223,4 +248,6 @@ for n in (55, 69, 83, 96, 110):
 app_icon(1024).save(OUT + "UnityBlindPro-Icono.png")
 app_icon(256).save(OUT + "UnityBlindPro.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 mac_background().save(OUT + "mac_background.png")
+mac_dmg_background(1).save(OUT + "mac_dmg_fondo.png")
+mac_dmg_background(2).save(OUT + "mac_dmg_fondo@2x.png")
 print("ok")

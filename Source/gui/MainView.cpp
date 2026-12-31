@@ -1570,7 +1570,13 @@ void MainView::paintAudioCard (juce::Graphics& g, R r, bool large)
         hit (pan, [] { if (audioBridge != nullptr) audioBridge->openPanel(); });
         hx = pan.getRight() + 12;
     }
-    txt (g, U ("Para tu Apollo elige ASIO. La entrada no se usa: Unity Blind Pro solo reproduce."), R (hx + 6, bar.getY(), bar.getRight() - hx - 6, 30), 11, faint);
+    txt (g,
+        #if JUCE_MAC
+             U ("Para tu Apollo elige CoreAudio y la Apollo. La entrada no se usa: Unity Blind Pro solo reproduce."),
+        #else
+             U ("Para tu Apollo elige ASIO. La entrada no se usa: Unity Blind Pro solo reproduce."),
+        #endif
+             R (hx + 6, bar.getY(), bar.getRight() - hx - 6, 30), 11, faint);
 }
 
 // ============================================================================ asistente inicial
@@ -1612,7 +1618,13 @@ void MainView::paintWelcome (juce::Graphics& g)
         g.setColour (juce::Colour (0xff0f2420)); g.fillRoundedRectangle (banner, 12);
         g.setColour (selEdge); g.drawRoundedRectangle (banner.reduced (0.5f), 12, 1);
         check (g, { banner.getX() + 24, banner.getCentreY() }, 5, green);
-        txt (g, ub::tr ("Detectamos ") + detected + ub::tr (" (ASIO) y ya qued\xc3\xb3 seleccionada. Puedes cambiarlo si quieres."), banner.withTrimmedLeft (44).withTrimmedRight (14), 13, soft);
+        txt (g, ub::tr ("Detectamos ") + detected + ub::tr (
+        #if JUCE_MAC
+                 " y ya qued\xc3\xb3 seleccionada. Puedes cambiarlo si quieres."
+        #else
+                 " (ASIO) y ya qued\xc3\xb3 seleccionada. Puedes cambiarlo si quieres."
+        #endif
+                 ), banner.withTrimmedLeft (44).withTrimmedRight (14), 13, soft);
         area.setY (270);
     }
     paintAudioCard (g, R (300 + ox, area.getY(), 700, 390), true);

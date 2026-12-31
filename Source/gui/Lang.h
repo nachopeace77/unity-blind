@@ -32,6 +32,8 @@ inline Lang langFromCode (const juce::String& c) { return c == "en" ? Lang::en :
 inline const std::unordered_map<std::string, const char*>& englishTable()
 {
     static const std::unordered_map<std::string, const char*> t {
+        { "Para tu Apollo elige CoreAudio y la Apollo. La entrada no se usa: Unity Blind Pro solo reproduce.", "For your Apollo choose CoreAudio and the Apollo. The input isn't used: Unity Blind Pro only plays back." },
+        { " y ya qued\xc3\xb3 seleccionada. Puedes cambiarlo si quieres.", " and it's already selected. You can change it if you like." },
         { "Elige las versiones a comparar", "Choose the versions to compare" },
         { "Carga al menos 2 versiones para la prueba ABX", "Load at least 2 versions for the ABX test" },
         { "Guardar resultados", "Save results" },

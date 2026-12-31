@@ -117,9 +117,14 @@ public:
     juce::String autoDetect() override
     {
         auto& dm = holder.deviceManager;
+        // En Windows se busca la Apollo en ASIO. En Mac no hay ASIO: se busca en Core Audio (mismo resultado).
         for (auto* t : dm.getAvailableDeviceTypes())
         {
+           #if JUCE_MAC
+            if (! t->getTypeName().containsIgnoreCase ("CoreAudio")) continue;
+           #else
             if (! t->getTypeName().containsIgnoreCase ("ASIO")) continue;
+           #endif
             t->scanForDevices();
             // 1.0.2: puede haber varios drivers de Universal Audio registrados (Thunderbolt, USB, FireWire antiguo...).
             // Se prueban en orden (FireWire al final) y se queda el primero que de verdad abre.
@@ -273,8 +278,13 @@ public:
                 if (auto* u = props.getUserSettings()) { u->setValue ("language", langCode (l)); u->saveIfNeeded(); }
             };
         }
-        auto holder = std::make_unique<juce::StandalonePluginHolder> (props.getUserSettings(), false, juce::String{}, nullptr,
-                                                                     juce::Array<juce::StandalonePluginHolder::PluginInOuts>{}, false);
+       #if JUCE_MAC
+        // En Mac el programa abre la salida sin entradas (solo reproduce): asi macOS no pide permiso de microfono
+        const juce::Array<juce::StandalonePluginHolder::PluginInOuts> io { { 0, 2 } };
+       #else
+        const juce::Array<juce::StandalonePluginHolder::PluginInOuts> io;
+       #endif
+        auto holder = std::make_unique<juce::StandalonePluginHolder> (props.getUserSettings(), false, juce::String{}, nullptr, io, false);
         window = std::make_unique<MainWindow> ("Unity Blind Pro", std::move (holder));
         window->setVisible (true);
     }
