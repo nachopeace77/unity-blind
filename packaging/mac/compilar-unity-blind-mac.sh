@@ -116,19 +116,37 @@ codesign --verify --deep --strict "$APP" && echo "${GREEN}✔ Firma ad-hoc corre
 paso "7/8 · Creando el instalador .dmg (negro, español e inglés)"
 DIST="$WORK/dist"; STAGE="$WORK/dmg-stage"; RW="$WORK/rw.dmg"
 rm -rf "$DIST" "$STAGE" "$RW"; mkdir -p "$DIST" "$STAGE/.background"
-ditto "$APP" "$STAGE/Unity Blind Pro.app"
-ln -s /Applications "$STAGE/Applications"
 # fondo @1x + @2x en un solo archivo (nítido en pantallas Retina)
 tiffutil -cathidpicheck packaging/mac/mac_dmg_fondo.png "packaging/mac/mac_dmg_fondo@2x.png" -out "$STAGE/.background/fondo.tiff"
 VOL="Unity Blind Pro $VERSION"
-hdiutil create -quiet -srcfolder "$STAGE" -volname "$VOL" -fs HFS+ -format UDRW -size 200m "$RW"
-MNT="/Volumes/$VOL"
-[ -d "$MNT" ] && hdiutil detach "$MNT" -quiet -force || true
-hdiutil attach "$RW" -readwrite -noverify -noautoopen -mountpoint "$MNT" -quiet
-sleep 2
-echo "Si macOS pregunta «Terminal quiere controlar Finder», haz clic en Permitir (espera hasta 10 minutos)."
-# ventana del instalador: iconos grandes, fondo negro, programa a la izquierda y Aplicaciones a la derecha
-osascript <<OSA || echo "${DIM}(No se pudo ajustar la ventana con Finder; el .dmg funciona igual.)${RESET}"
+
+# Método principal: dmgbuild (escribe la ventana negra directamente, sin Finder ni permisos).
+# Se instala solo dentro de la carpeta de compilación (entorno de Python aparte, sin sudo, no toca el sistema).
+DMG_OK=0
+VENV="$WORK/venv-dmg"
+if python3 -m venv "$VENV" >/dev/null 2>&1 \
+   && "$VENV/bin/python" -m pip install -q --disable-pip-version-check "dmgbuild==1.6.2" "ds_store==1.3.1" "mac_alias==2.2.2"; then
+  echo "dmgbuild listo (sin Finder, sin permisos de automatización)."
+  if "$VENV/bin/dmgbuild" -s packaging/mac/dmg_settings.py \
+        -D app="$PWD/$APP" -D fondo="$STAGE/.background/fondo.tiff" \
+        "$VOL" "$DIST/$DMG_NAME"; then
+    DMG_OK=1
+    echo "${GREEN}✔ Ventana negra del instalador creada con dmgbuild${RESET}"
+  fi
+fi
+
+if [ "$DMG_OK" != "1" ]; then
+  echo "${DIM}(dmgbuild no disponible: se usa el método con Finder.)${RESET}"
+  rm -f "$DIST/$DMG_NAME"
+  ditto "$APP" "$STAGE/Unity Blind Pro.app"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -quiet -srcfolder "$STAGE" -volname "$VOL" -fs HFS+ -format UDRW -size 200m "$RW"
+  MNT="/Volumes/$VOL"
+  [ -d "$MNT" ] && hdiutil detach "$MNT" -quiet -force || true
+  hdiutil attach "$RW" -readwrite -noverify -noautoopen -mountpoint "$MNT" -quiet
+  sleep 2
+  echo "Si macOS pregunta «Terminal quiere controlar Finder», haz clic en Permitir (espera hasta 10 minutos)."
+  osascript <<OSA || echo "${DIM}(No se pudo ajustar la ventana con Finder; el .dmg funciona igual.)${RESET}"
 with timeout of 600 seconds
 tell application "Finder"
   tell disk "$VOL"
@@ -151,11 +169,12 @@ tell application "Finder"
 end tell
 end timeout
 OSA
-sync
-hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -quiet -force
-MNT=""
-hdiutil convert "$RW" -quiet -format UDZO -imagekey zlib-level=9 -o "$DIST/$DMG_NAME"
-rm -f "$RW"
+  sync
+  hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -quiet -force
+  MNT=""
+  hdiutil convert "$RW" -quiet -format UDZO -imagekey zlib-level=9 -o "$DIST/$DMG_NAME"
+  rm -f "$RW"
+fi
 hdiutil verify "$DIST/$DMG_NAME" -quiet && echo "${GREEN}✔ Instalador verificado${RESET}"
 ls -lh "$DIST/$DMG_NAME"
 
