@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(UNITY_BLIND_PRO VERSION 1.0.3)
+project(UNITY_BLIND_PRO VERSION 1.0.4)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,7 +49,9 @@ juce_add_plugin(UnityBlindPro
     AU_MAIN_TYPE                kAudioUnitType_Effect
     # macOS: el programa no graba (solo reproduce); el texto solo aparece si macOS llegara a pedir el permiso
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT  "Unity Blind Pro no graba audio: solo reproduce tus archivos. / Unity Blind Pro does not record audio: it only plays your files.")
+    MICROPHONE_PERMISSION_TEXT  "Unity Blind Pro no graba audio: solo reproduce tus archivos. / Unity Blind Pro does not record audio: it only plays your files."
+    # Mac: el programa declara espanol e ingles, asi los menus y ventanas de macOS (Abrir, Guardar, Salir...) salen en el idioma del sistema
+    PLIST_TO_MERGE              "<plist><dict><key>CFBundleDevelopmentRegion</key><string>en</string><key>CFBundleLocalizations</key><array><string>es</string><string>en</string></array><key>CFBundleAllowMixedLocalizations</key><true/></dict></plist>")
 
 juce_add_binary_data(UnityBlindData
     SOURCES
