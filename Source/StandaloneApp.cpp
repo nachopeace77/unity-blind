@@ -142,7 +142,9 @@ public:
             {
                 auto setup = dm.getAudioDeviceSetup();
                 setup.outputDeviceName = n;
-                setup.inputDeviceName = n;
+                // 1.0.5: en Mac (CoreAudio) NO se abre la entrada de la Apollo: abrirla hace que macOS pida
+                // permiso de microfono en cada arranque. En ASIO (Windows) el driver exige el mismo dispositivo.
+                setup.inputDeviceName = isAsio() ? n : juce::String();
                 setup.inputChannels.clear();
                 setup.useDefaultInputChannels = false;
                 setup.useDefaultOutputChannels = true;
@@ -173,7 +175,7 @@ private:
         auto setup = dm.getAudioDeviceSetup();
         setup.inputChannels.clear();
         setup.useDefaultInputChannels = false;
-        if (isAsio()) setup.inputDeviceName = setup.outputDeviceName;
+        setup.inputDeviceName = isAsio() ? setup.outputDeviceName : juce::String();
         dm.setAudioDeviceSetup (setup, true);
     }
 
@@ -279,6 +281,17 @@ public:
             };
         }
        #if JUCE_MAC
+        // 1.0.5: si una version anterior guardo la Apollo tambien como ENTRADA, se borra antes de abrir el audio
+        // (con la entrada abierta macOS pide permiso de microfono cada vez que se inicia el programa)
+        if (auto* us = props.getUserSettings())
+            if (auto xml = us->getXmlValue ("audioSetup"))
+                if (xml->getStringAttribute ("audioInputDeviceName").isNotEmpty() || xml->hasAttribute ("audioDeviceInChans"))
+                {
+                    xml->removeAttribute ("audioInputDeviceName");
+                    xml->removeAttribute ("audioDeviceInChans");
+                    us->setValue ("audioSetup", xml.get());
+                    us->saveIfNeeded();
+                }
         // En Mac el programa abre la salida sin entradas (solo reproduce): asi macOS no pide permiso de microfono
         juce::Array<juce::StandalonePluginHolder::PluginInOuts> io;
         juce::StandalonePluginHolder::PluginInOuts soloSalida;
