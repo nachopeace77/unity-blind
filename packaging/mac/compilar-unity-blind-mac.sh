@@ -109,7 +109,10 @@ echo "Versión en la app: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersi
 # ---------------------------------------------------------------- 6
 paso "6/8 · Firmando (ad-hoc)"
 xattr -cr "$APP"
-codesign --force --deep --sign - "$APP"
+# 1.0.5: "hardened runtime" + permiso de microfono en false: macOS ya no pide el microfono al abrir
+# (la Apollo es de entrada y salida y, sin esto, macOS pregunta aunque el programa solo reproduce)
+codesign --force --deep --options runtime --entitlements packaging/mac/UnityBlindPro.entitlements --sign - "$APP"
+codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "audio-input" && echo "${GREEN}✔ Sin permiso de micrófono (hardened runtime)${RESET}"
 codesign --verify --deep --strict "$APP" && echo "${GREEN}✔ Firma ad-hoc correcta${RESET}"
 
 # ---------------------------------------------------------------- 7
