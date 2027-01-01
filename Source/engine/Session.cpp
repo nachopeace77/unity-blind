@@ -66,6 +66,7 @@ juce::String Session::addFile (const juce::File& f)
 
     // la tabla del conversor se calcula fuera del candado (tarda) para no cortar el audio
     double engineRate;
+    int newIndex = -1;
     { const juce::SpinLock::ScopedLockType sl (lock); engineRate = sr; }
     t->needsSrc = std::abs (t->fileRate - engineRate) > 0.5;
     if (t->needsSrc) t->resampler.prepare (t->fileRate, engineRate);
@@ -73,12 +74,13 @@ juce::String Session::addFile (const juce::File& f)
         const juce::SpinLock::ScopedLockType sl (lock);
         if (std::abs (engineRate - sr) > 0.5) { t->needsSrc = std::abs (t->fileRate - sr) > 0.5; if (t->needsSrc) t->resampler.prepare (t->fileRate, sr); }
         tracks.push_back (t);
-        order.push_back ((int) tracks.size() - 1);
+        newIndex = (int) tracks.size() - 1;
+        order.push_back (newIndex);
         if (currentTrack.load() < 0) { currentTrack = 0; cur.track = 0; cur.gain = 1.0f; }
     }
     matched = false;
     for (auto& tr : tracks) tr->gainDb = 0.0f;
-    applyRestoredPerTrack();
+    applyRestoredTo (*t, newIndex);
     notify();
     return {};
 }
@@ -108,6 +110,9 @@ void Session::clear()
         tracks.clear(); order.clear();
         currentTrack = -1; cur.track = -1; old.track = -1; favourite = -1;
     }
+    // 1.0.5: "Vaciar la prueba" / "Nueva prueba" olvida tambien las notas y la favorita de la sesion guardada
+    // (antes, al volver a cargar los mismos archivos, reaparecian las estrellas y la favorita anteriores)
+    forgetRestored();
     playing = false; matched = false; revealed = false; abx = {};
     notify();
 }
@@ -467,15 +472,17 @@ juce::Array<juce::File> Session::fromValueTree (const juce::ValueTree& v)
     return files;
 }
 
-void Session::applyRestoredPerTrack()
+void Session::forgetRestored()
 {
-    std::vector<std::shared_ptr<Track>> copy;
-    { const juce::SpinLock::ScopedLockType sl (lock); copy = tracks; }
-    for (size_t i = 0; i < copy.size(); ++i)
-    {
-        const int r = restoredPaths.indexOf (copy[i]->file.getFullPathName());
-        if (r >= 0) copy[i]->stars = restoredStars[r];
-        if (restoredFavPath.isNotEmpty() && copy[i]->file.getFullPathName() == restoredFavPath) favourite = (int) i;
-    }
+    restoredPaths.clear(); restoredStars.clear(); restoredFavPath = {};
+}
+
+void Session::applyRestoredTo (Track& t, int index)
+{
+    // 1.0.5: solo a la version que se acaba de cargar (antes se aplicaba a todas en cada carga y
+    // devolvia estrellas viejas a versiones que el usuario ya habia reiniciado con "Nueva prueba")
+    const int r = restoredPaths.indexOf (t.file.getFullPathName());
+    if (r >= 0) t.stars = restoredStars[r];
+    if (restoredFavPath.isNotEmpty() && t.file.getFullPathName() == restoredFavPath) favourite = index;
 }
 } // namespace ub

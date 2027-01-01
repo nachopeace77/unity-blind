@@ -1,12 +1,12 @@
 ; Unity Blind Pro - Peace Audio Labs
 ; Instalador de Windows (Inno Setup), mismo estilo que Unity Flow y Unity Vocal Pro: asistente negro grafito.
 ; Lo genera CMake en Windows:
-;   ISCC /DAppVersion=1.0.4 /DSrcDir=<...\UnityBlindPro_artefacts\Release> /O<salida> UnityBlindPro.iss
+;   ISCC /DAppVersion=1.0.5 /DSrcDir=<...\UnityBlindPro_artefacts\Release> /O<salida> UnityBlindPro.iss
 ; Solo programa: instala "Unity Blind Pro.exe" en C:\Program Files\Peace Audio Labs\Unity Blind Pro,
 ; con acceso directo (con el icono de Unity Blind Pro) en el menu Inicio y en el escritorio.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.4"
+  #define AppVersion "1.0.5"
 #endif
 #ifndef SrcDir
   #define SrcDir "..\..\build\UnityBlindPro_artefacts\Release"

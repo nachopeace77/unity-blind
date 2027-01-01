@@ -1417,6 +1417,7 @@ void MainView::paintResults (juce::Graphics& g)
     hit (c, [this]
     {
         for (int i = 0; i < s.getNumTracks(); ++i) s.setStars (i, 0);
+        s.forgetRestored();
         s.favourite = -1; s.abx = {}; s.revealed = false; s.shuffle();
         setPage (Page::files);
     });

@@ -63,6 +63,8 @@ public:
     juce::String addFile (const juce::File& f);
     void removeTrack (int trackIndex);
     void clear();
+    /** Olvida las notas y la favorita guardadas de la sesion anterior (Vaciar / Nueva prueba). */
+    void forgetRestored();
     int getNumTracks() const;
     std::shared_ptr<Track> getTrack (int trackIndex) const;
 
@@ -130,7 +132,7 @@ public:
     juce::ValueTree toValueTree() const;
     /** Restaura ajustes y devuelve los archivos que hay que volver a cargar. */
     juce::Array<juce::File> fromValueTree (const juce::ValueTree& v);
-    void applyRestoredPerTrack();
+    void applyRestoredTo (Track& t, int index);
 
     std::function<void()> onChange;           // se llama en el hilo de mensajes
     void notify();
